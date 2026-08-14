@@ -1,0 +1,92 @@
+{
+  "manifest": {
+    "format": "guilders.moneymoney-migration",
+    "version": 1,
+    "bundle_id": "00000000-0000-4000-8000-000000000001",
+    "created_at": "2026-01-01T00:00:00Z",
+    "source": {
+      "application": "MoneyMoney",
+      "application_version": "synthetic-unverified",
+      "locale": "en-US",
+      "timezone": "America/New_York",
+      "source_instance_id": "10000000-0000-4000-8000-000000000001",
+      "source_instance_id_origin": "helper_generated"
+    },
+    "sections": [
+      {
+        "name": "accounts",
+        "record_count": 1,
+        "sha256": "ae7beec3323fdca1df15d8bf6890ed69b3f88d9048f87df12f360ec7555f2f8d"
+      },
+      {
+        "name": "categories",
+        "record_count": 1,
+        "sha256": "93d31306710246de3dc3b8c0811647a595d8b0043660a8b203c2499ab1352927"
+      },
+      {
+        "name": "transactions",
+        "record_count": 1,
+        "sha256": "9452a17c4b9c3151d57fecc558a729aa37905f9be120110eaba53726d946b260"
+      },
+      {
+        "name": "portfolio",
+        "record_count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      }
+    ],
+    "content_sha256": "946b0c167a9ba37ad71280f20f757a0ad899ede4b1f57d875bbd5c4d2d56055e"
+  },
+  "data": {
+    "accounts": [
+      {
+        "source_id": "45220229e34d80f6f355cfb72910b36f04dc909922f71f08a36835cf2cea37e4",
+        "source_id_origin": "derived_sha256",
+        "name": "Checking",
+        "currency": "USD",
+        "balance": "1200.50",
+        "balance_at": "2026-01-15T12:00:00Z",
+        "source_type": "Giro Account",
+        "archived": null,
+        "notes": "Synthetic fixture",
+        "proposed_mapping": {
+          "type": "asset",
+          "subtype": "depository",
+          "review_required": true
+        },
+        "source_fields": {
+          "owner": "Example User"
+        }
+      }
+    ],
+    "categories": [
+      {
+        "source_id": "a2fea395-d50a-41f9-913a-4a73dec89e72",
+        "source_id_origin": "moneymoney",
+        "name": "Income",
+        "parent_source_id": null,
+        "source_fields": {}
+      }
+    ],
+    "transactions": [
+      {
+        "source_id": "8534",
+        "source_id_origin": "moneymoney",
+        "account_source_id": "45220229e34d80f6f355cfb72910b36f04dc909922f71f08a36835cf2cea37e4",
+        "amount": "2500.00",
+        "currency": "USD",
+        "booking_at": "2026-01-15T12:00:00Z",
+        "value_at": "2026-01-15T12:00:00Z",
+        "booked": true,
+        "name": "Example Employer",
+        "purpose": "Synthetic salary",
+        "category_source_id": "a2fea395-d50a-41f9-913a-4a73dec89e72",
+        "comment": null,
+        "checkmark": false,
+        "source_fields": {
+          "transactionCode": 100
+        }
+      }
+    ],
+    "portfolio": []
+  }
+}

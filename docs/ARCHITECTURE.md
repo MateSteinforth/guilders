@@ -4,13 +4,14 @@ This describes behavior evidenced by the current source, configuration, migratio
 
 ## System shape
 
-Guilders is a Bun 1.3.9 workspace with five apps and two shared packages:
+Guilders is a Bun 1.3.9 workspace with five apps and three shared packages:
 
 - `apps/api`: Elysia 1.4 on Cloudflare Workers; also scheduled jobs, queue consumption, provider callbacks, MCP dispatch, and a chat-rate-limit Durable Object.
 - `apps/dashboard`: TanStack Start/Router, Vite, React 19, React Query, and Zustand on a Cloudflare Worker. It is not Next.js.
 - `apps/docs`: Fumadocs on Next.js 16, statically exported; authored MDX plus OpenAPI fetched at build time.
 - `apps/website`: Astro static marketing site.
 - `apps/mobile`: Expo Router/React Native preview client, without deployment workflow or tests.
+- `packages/migration-contract`: the provisional MoneyMoney bundle v1 schema, canonical section checksums, and transport-neutral validation shared by the future exporter and importer.
 - `packages/transactional`: React Email templates used by API auth mail hooks.
 - `packages/tsconfig`: shared TypeScript presets.
 
@@ -94,7 +95,7 @@ Stripe is optional through Better Auth; Resend sends transactional mail; R2 stor
 
 ## CI and deployment
 
-PR CI runs root lint/format, API tests, selected typechecks, and dashboard/docs/website/transactional builds. Dashboard/mobile typechecks are omitted; mobile has no build/test; sensitive API areas have limited coverage.
+PR CI runs root lint/format, API and migration-contract tests, selected typechecks, and dashboard/docs/website/transactional builds. Dashboard/mobile typechecks are omitted; mobile has no build/test; sensitive API areas have limited coverage.
 
 API deploy runs migrations before Worker deploy. Dashboard, docs, and website deploy independently by path filter; docs may redeploy after API deploy to refresh OpenAPI. No workflow deploys mobile. Root-manifest-only changes may miss affected deploys.
 
@@ -108,6 +109,6 @@ API deploy runs migrations before Worker deploy. Dashboard, docs, and website de
 - Documentation has stale providers, endpoints, variables, fields, and commands.
 - API tests cover core routes/basic MCP plus provider authorization-state and callback trust boundaries; provider callback business cases, queues, cron, chat, billing, and webhooks still have gaps. Other apps have no tests.
 - Mobile is provisional, absent from CI/deploy, and has a likely dead misspelled `app.configg.ts` beside `app.json`.
-- MoneyMoney migration is proposed, not implemented; its domain roadmap is `docs/MONEYMONEY_MIGRATION.md` and authoritative status is in `TASKS.md`.
+- The provisional MoneyMoney bundle contract and synthetic contract fixtures are implemented, but no exporter or importer exists and real MoneyMoney plist behavior is not yet validated. Its domain guide is `docs/MONEYMONEY_MIGRATION.md` and authoritative status is in `TASKS.md`.
 
 Proposed remedies, dependencies, verification, and human review are maintained only in `TASKS.md`.

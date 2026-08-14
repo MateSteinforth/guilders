@@ -43,6 +43,127 @@ officially supported interface.
 - Automated tests cover representative MoneyMoney exports, locale variations, duplicate imports,
   malformed input, interrupted imports, and reconciliation.
 
+## MM-001 contract status (provisional)
+
+The transport-neutral contract is implemented in
+`packages/migration-contract/src/index.ts`. It is shared deliberately so the future macOS
+export helper and API importer use the same validation and checksum code. This does **not** mean
+that a MoneyMoney import exists.
+
+### Evidence boundary
+
+The [official AppleScript documentation](https://moneymoney.app/applescript/) confirms XML
+property-list exports for transactions, accounts, categories, and portfolios. It also documents
+transaction IDs, category IDs, and a transaction example containing `booked`, `bookingDate`,
+`name`, `amount`, and `currency`. The page says the complete AppleScript dictionary is
+available only through Script Editor with MoneyMoney installed.
+
+The separate [official Export API](https://moneymoney.app/api/export/) documents the fields
+passed to Lua transaction-export extensions. It lists account identity/balance fields and a
+larger transaction shape, including booking/value dates, bank references, pending state,
+checkmark, category, comment, and transaction ID. That extension interface is useful evidence,
+but its structures must not be assumed to be identical to the AppleScript property lists.
+Installation-derived dictionaries and anonymized property lists remain required.
+
+| Domain                   | Official evidence                                                                        | Bundle v1                                                                                                                                              | Guilders target                                             | Status                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Accounts                 | Account plist export exists; exact plist keys are unpublished                            | Source ID/origin, name, currency, balance/date, raw type, archived, notes, proposed type/subtype, source fields                                        | Account name/currency/value/type/subtype/notes              | Provisional; stable ID, signs, types, archived state, and exact keys require fixtures        |
+| Categories               | Category plist export and category IDs exist                                             | Source ID/origin, name, parent source ID, source fields                                                                                                | Category name/parent                                        | Provisional; hierarchy and classification semantics require fixtures                         |
+| Transactions             | Transaction plist export and internal ID exist; core and extension fields are documented | Source ID/origin, account/category references, decimal amount, currency, booking/value instants, booked, name/purpose/comment/checkmark, source fields | Account, amount, currency, timestamp, description, category | Core envelope implemented; stability, signs, time semantics, and exact keys require fixtures |
+| Portfolio                | Portfolio plist export exists                                                            | Source ID/origin, account reference, quantity, currency/value/date, ISIN/WKN/ticker, source fields                                                     | Possible brokerage/stock account fields                     | Unsupported for import until the plist shape and product model are approved                  |
+| Transfers                | No relationship shape verified                                                           | No automatic relationship; source fields can preserve evidence                                                                                         | No transfer relation                                        | Unsupported                                                                                  |
+| Splits                   | No export shape verified                                                                 | No split relation                                                                                                                                      | No split model                                              | Unsupported                                                                                  |
+| Pending records          | `booked` is documented                                                                   | `booked: false` is preserved                                                                                                                           | No transaction status                                       | Preserved but unsupported for import                                                         |
+| Archived/closed accounts | Not verified                                                                             | Nullable `archived` evidence                                                                                                                           | No archived account state                                   | Preserved but unsupported for import                                                         |
+| Statements/documents     | No supported AppleScript export identified                                               | Not in v1                                                                                                                                              | R2-backed documents                                         | Unsupported; private database access remains out of scope                                    |
+| Unknown fields           | Exact plist schemas are incomplete                                                       | Strict record schema plus explicit JSON `source_fields`                                                                                                | No generic source metadata                                  | Retention needs privacy and size limits before import                                        |
+
+The two checked-in `en-US` and `de-DE` fixtures are synthetic contract fixtures. They contain no
+real financial data and prove locale metadata, offset timestamps, hierarchy, pending-state
+preservation, portfolio representation, and validation behavior. They are **not** anonymized
+MoneyMoney exports and provide no evidence about real property-list field names or locale
+behavior.
+
+### Bundle v1
+
+A bundle is one UTF-8 JSON document with:
+
+- `manifest.format = "guilders.moneymoney-migration"`, `version = 1`, a bundle UUID, creation
+  instant, and MoneyMoney application/version, locale, timezone, and source-instance metadata;
+- exactly four data sections: `accounts`, `categories`, `transactions`, and `portfolio`;
+- one manifest entry per section containing its record count and lowercase SHA-256 digest;
+- a content SHA-256 digest covering the manifest metadata (except that digest itself), section
+  declarations, and all normalized data; and
+- strict normalized records with source relationships expressed only through `*_source_id`.
+
+Each section digest covers its array serialized with deterministic key ordering. The content
+digest binds source-instance identity, bundle/version metadata, every section declaration, and
+all data using the same canonical serialization. Formatting and object-key order therefore do
+not change either digest. These checksums detect accidental corruption throughout the bundle;
+they do not authenticate the exporter or make the bundle trustworthy. A future API must enforce
+a request-size limit before JSON parsing and must validate the entire bundle before any write.
+
+The validator rejects unsupported versions, malformed decimals/dates/currencies, unknown record
+properties, missing/duplicate manifest sections, count/hash mismatches, duplicate source IDs,
+dangling account/category references, and category cycles. Decimal amounts and balances are
+base-10 strings so JavaScript floating-point conversion cannot silently change them.
+
+### Identity and mapping invariants
+
+- Migration identity is the tuple `(user, source_instance_id, entity_kind, source_id)`.
+  `bundle_id` identifies an export attempt, not a source record.
+- `source_id_origin` distinguishes a MoneyMoney-provided ID from a deterministic derived ID.
+  A `derived_sha256` ID must be a lowercase 64-hex digest; its exact derivation and the
+  derivation/persistence of `source_instance_id` remain provisional pending live validation.
+- Migration IDs must use a future dedicated migration table. They must never populate
+  `provider_account_id`, `provider_transaction_id`, or `institution_connection_id`.
+- Currency uses uppercase three-letter syntax, remains per record, and is never converted
+  implicitly. The importer must verify membership in Guilders' authoritative currency table;
+  transaction currency must match its mapped account or require review.
+- Source amount and balance signs are preserved. Liability normalization must wait for verified
+  MoneyMoney signs and an approved account-type mapping.
+- Dates are normalized to RFC 3339 instants with an offset while source locale and timezone are
+  retained. Booking and value dates remain distinct in the bundle even though Guilders currently
+  has one transaction timestamp.
+- Names longer than Guilders limits, unknown account types, category collisions, pending records,
+  transfers, splits, archived records, and portfolio positions require preview warnings or a
+  product-approved mapping. They must not be silently truncated, guessed, or dropped.
+- MoneyMoney transaction `name` is not automatically a Guilders merchant; its meaning must be
+  verified first.
+
+### Known Guilders import seams
+
+Guilders has no import-batch/source-ID persistence yet. Public transaction creation also changes
+the current account value, so MM-004 must not import a current balance and then replay history
+through the ordinary CRUD route or it will double-count. A dedicated import path must insert
+history and set/reconcile the final balance deliberately.
+
+Guilders also lacks pending status, separate booking/value dates, transfer/split relationships,
+archived-account state, generic source metadata, and a securities holding model. Category names
+are unique per user without hierarchy in the uniqueness key, so same-named source categories in
+different branches need an explicit collision policy.
+
+### Required human evidence before MM-001 can close
+
+Using an authorized MoneyMoney installation, capture the complete AppleScript dictionary and
+privacy-reviewed, anonymized account/category/transaction/portfolio plists for at least `de-DE`
+and `en-US`. Record the MoneyMoney/macOS version, locale, timezone, export command, and expected
+normalization. Validate:
+
+- exact keys, types, nesting, optional fields, and identifier stability across re-export, rename,
+  application upgrade, and database restore/copy;
+- decimal precision, currency codes, amount/balance/liability signs, NSDate/timezone/DST behavior,
+  and booked versus pending transitions;
+- account/category hierarchy, category classification, transfers, splits, archived accounts,
+  comments/tags/counterparties/checkmarks, and portfolio identifiers/quantities/valuation; and
+- whether raw source fields or identifiers contain personal data, how source-instance identity is
+  derived, and whether extras may be retained.
+
+Product review must decide pending, transfer, split, category-collision, account-type/liability,
+archived-account, portfolio, and raw-field-retention policies. Until those checks and decisions
+are complete, the contract remains provisional and dependent implementation must not claim full
+fidelity.
+
 ## Proposed work
 
 ### P0 — Required for the first usable migration

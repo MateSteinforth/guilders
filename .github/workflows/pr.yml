@@ -42,6 +42,7 @@ jobs:
           - apps/api
           - apps/docs
           - apps/website
+          - packages/migration-contract
           - packages/transactional
     steps:
       - name: Checkout
@@ -68,6 +69,7 @@ jobs:
       matrix:
         path:
           - apps/api
+          - packages/migration-contract
     steps:
       - name: Checkout
         uses: actions/checkout@v4

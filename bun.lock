@@ -211,6 +211,18 @@
         "wrangler": "catalog:",
       },
     },
+    "packages/migration-contract": {
+      "name": "@guilders/migration-contract",
+      "version": "0.1.0",
+      "dependencies": {
+        "fast-json-stable-stringify": "^2.1.0",
+        "zod": "^4.3.6",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "vitest": "~3.2.0",
+      },
+    },
     "packages/transactional": {
       "name": "@guilders/transactional",
       "dependencies": {
@@ -825,6 +837,8 @@
     "@guilders/api": ["@guilders/api@workspace:apps/api"],
 
     "@guilders/dashboard": ["@guilders/dashboard@workspace:apps/dashboard"],
+
+    "@guilders/migration-contract": ["@guilders/migration-contract@workspace:packages/migration-contract"],
 
     "@guilders/transactional": ["@guilders/transactional@workspace:packages/transactional"],
 

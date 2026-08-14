@@ -10,17 +10,6 @@ None.
 
 ## Ready — ordered
 
-### MM-001 — Define and test the MoneyMoney migration contract (P0)
-
-- Outcome: A versioned, checksum-protected migration bundle and explicit supported/unsupported field matrix make later imports deterministic and auditable.
-- Current gap: MoneyMoney export capabilities, stable identifiers, locale behavior, pending/booking semantics, and mappings to Guilders have not been verified with repository fixtures.
-- Sources: `docs/MONEYMONEY_MIGRATION.md`, Guilders schemas/API contracts, future anonymized MoneyMoney fixtures, and the officially supported MoneyMoney AppleScript/property-list interface.
-- Acceptance: Inventory exposed account/category/transaction/portfolio fields; add anonymized locale fixtures; define the versioned manifest/schema/checksums; specify IDs, signs, currency, dates, hierarchy, transfers, splits, archived records, unknown values, and unsupported fields; keep provider identifiers distinct from migration source IDs.
-- Dependencies: None.
-- Verification: Schema validation and fixture tests for supported locales/record types; checksum and malformed-bundle negative tests; human validation against an authorized MoneyMoney installation.
-- Documentation: Maintain the field matrix and bundle contract in the MoneyMoney domain guide.
-- Review: Human MoneyMoney, product, and privacy review required before dependent implementation.
-
 ### SEC-012 — Secure default local PostgreSQL exposure (P1)
 
 - Outcome: Default self-hosting does not expose a predictable DB credential on all interfaces.
@@ -143,6 +132,18 @@ None.
 - Review: Operational review.
 
 ## Human Review
+
+### MM-001 — Define and test the MoneyMoney migration contract (P0)
+
+- Outcome: A versioned, checksum-protected migration bundle and explicit supported/unsupported field matrix make later imports deterministic and auditable.
+- Automated status: Provisional bundle v1 is implemented in a shared package. It uses strict normalized records, per-section canonical SHA-256 hashes, a content hash binding source-instance and manifest metadata to all data, source/reference validation, and a migration-only identity namespace that excludes provider-managed identifiers.
+- Current gap: The checked-in `en-US`/`de-DE` fixtures are synthetic. Real privacy-reviewed anonymized plists, the installed AppleScript dictionary, identifier stability/derivation, locale/date/DST/decimal/sign behavior, pending transitions, category hierarchy, transfers/splits, archived records, and portfolio semantics remain unverified.
+- Sources changed: `packages/migration-contract/**`, `docs/MONEYMONEY_MIGRATION.md`, workspace lock, PR CI, `AGENTS.md`, and `docs/ARCHITECTURE.md`.
+- Acceptance evidence: Strict version/record schemas; explicit source-ID origin and source-instance namespace; lowercase digest enforcement for derived IDs; exact count/section/content checksums; duplicate/dangling/cycle rejection; proposed account mapping consistency; provider-managed fields rejected; unsupported and provisional mappings documented without claiming import support.
+- Verification: Migration-contract tests 11/11 passed; package typecheck passed; frozen-lockfile install passed; root lint and format check passed; `git diff --check` passed. PR workflow matrix change was inspected, but no standalone YAML parser was available locally.
+- Documentation: Added the official-evidence boundary, field matrix, bundle/checksum contract, identity/mapping invariants, Guilders import seams, and live-validation checklist.
+- Independent review: Two medium integrity findings (unbound source-instance metadata and unconstrained derived IDs) plus low documentation/coverage findings were fixed. Final re-review found no remaining automated findings and independently passed 11/11 tests, package typecheck, root format, and diff checks.
+- Human review required: With an authorized MoneyMoney installation, capture the Script Editor dictionary and privacy-approved anonymized account/category/transaction/portfolio plists for at least `de-DE` and `en-US`; validate keys, stability, locale/date/sign/pending behavior, and portfolio semantics. Decide source-instance derivation, raw-field retention, pending/transfer/split/category-collision/account-type/liability/archived/portfolio policies. Do not mark Done or start dependent full-fidelity import work until these are resolved.
 
 ### SEC-006 — Stop transporting Teller access tokens in URLs (P0)
 

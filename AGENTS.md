@@ -23,6 +23,7 @@ Repository behavior outranks prose. Use evidence in this order: executable behav
 - Providers: `apps/api/src/providers/types.ts`, `apps/api/src/providers/index.ts`, callbacks, connection routes, cron, and queues.
 - Dashboard: `apps/dashboard/src/`, `apps/dashboard/vite.config.ts`, `apps/dashboard/wrangler.jsonc`.
 - CI/deployment: `.github/workflows/`.
+- MoneyMoney migration contract: `packages/migration-contract/src/index.ts`; evidence and provisional mappings: `docs/MONEYMONEY_MIGRATION.md`.
 - Work state: `TASKS.md`; reusable lessons: `FAILURES.md`.
 
 ## Architectural and safety guardrails
@@ -60,6 +61,7 @@ cd apps/dashboard && bun run typecheck && bun run build
 cd apps/docs && bun run typecheck && bun run build
 cd apps/website && bun run typecheck && bun run build
 cd apps/mobile && bun run typecheck
+cd packages/migration-contract && bun run typecheck && bun run test
 cd packages/transactional && bun run typecheck && bun run build
 ```
 
