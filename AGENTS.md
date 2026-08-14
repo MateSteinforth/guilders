@@ -206,6 +206,19 @@ Queue: `guilders-webhook-events` (Cloudflare Queues, max batch 10, 5 retries, DL
 7. **React 19 compiler** — the dashboard uses `babel-plugin-react-compiler`; avoid manual `useMemo`/`useCallback` where the compiler handles it.
 8. **Formatting** — ALWAYS run `bun format` after making any code changes to ensure the codebase remains consistently formatted.
 
+### Agentic Task Completion Workflow
+
+When a task has been completed successfully, perform the full delivery and cleanup workflow without waiting for the user to request each step:
+
+1. Verify the implementation with the relevant formatting, lint, type-check, and test commands.
+2. Commit all changes that belong to the task with a clear commit message.
+3. If the task was completed on a separate branch or worktree, merge the task branch into the originating branch.
+4. Push the resulting branch to its configured remote.
+5. Only after the merge and push succeed, delete the task-specific worktree and local/remote task branch if they exist and are no longer needed. Never delete the active primary worktree or a shared branch.
+6. If a separate agent or agent thread was created for the task, archive it after its work has been integrated.
+
+Treat delivery and cleanup as part of the task definition of done. Skip a step only when it does not apply, the user explicitly asks not to perform it, or it would require unavailable authorization; report any skipped or blocked step in the final response.
+
 ### Common Patterns
 
 **Fetch dashboard data:**
