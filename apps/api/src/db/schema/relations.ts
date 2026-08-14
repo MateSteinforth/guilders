@@ -24,6 +24,7 @@ import { document } from "./documents";
 import { institutionConnection } from "./institution-connections";
 import { institution } from "./institutions";
 import { merchant } from "./merchants";
+import { providerAuthorizationAttempt } from "./provider-authorization-attempts";
 import { providerConnection } from "./provider-connections";
 import { provider } from "./providers";
 import { rate } from "./rates";
@@ -52,6 +53,7 @@ const schema = {
   institutionConnection,
   institution,
   merchant,
+  providerAuthorizationAttempt,
   providerConnection,
   provider,
   rate,
@@ -122,6 +124,10 @@ export const relations = defineRelations(schema, (r) => ({
       from: r.user.id,
       to: r.webhook.user_id,
     }),
+    providerAuthorizationAttempts: r.many.providerAuthorizationAttempt({
+      from: r.user.id,
+      to: r.providerAuthorizationAttempt.user_id,
+    }),
   },
   subscription: {
     user: r.one.user({
@@ -147,6 +153,10 @@ export const relations = defineRelations(schema, (r) => ({
     oauthAccessTokens: r.many.oauthAccessToken({
       from: r.session.id,
       to: r.oauthAccessToken.sessionId,
+    }),
+    providerAuthorizationAttempts: r.many.providerAuthorizationAttempt({
+      from: r.session.id,
+      to: r.providerAuthorizationAttempt.session_id,
     }),
   },
   user_account: {
@@ -329,6 +339,28 @@ export const relations = defineRelations(schema, (r) => ({
       from: r.rate.currency_code,
       to: r.currency.code,
       alias: "currencyRel",
+    }),
+  },
+  providerAuthorizationAttempt: {
+    user: r.one.user({
+      from: r.providerAuthorizationAttempt.user_id,
+      to: r.user.id,
+    }),
+    session: r.one.session({
+      from: r.providerAuthorizationAttempt.session_id,
+      to: r.session.id,
+    }),
+    provider: r.one.provider({
+      from: r.providerAuthorizationAttempt.provider_id,
+      to: r.provider.id,
+    }),
+    institution: r.one.institution({
+      from: r.providerAuthorizationAttempt.institution_id,
+      to: r.institution.id,
+    }),
+    institutionConnection: r.one.institutionConnection({
+      from: r.providerAuthorizationAttempt.institution_connection_id,
+      to: r.institutionConnection.id,
     }),
   },
   providerConnection: {

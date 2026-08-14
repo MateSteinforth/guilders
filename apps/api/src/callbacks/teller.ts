@@ -1,9 +1,10 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { institutionConnection } from "../db/schema/institution-connections";
 import { providerConnection } from "../db/schema/provider-connections";
+import { createAuth } from "../lib/auth";
 import { createDb } from "../lib/db";
-import { verifyState } from "../providers/state";
+import { consumeProviderAuthorizationState } from "../providers/state";
 import type { TellerEventType, TellerWebhookEvent } from "../queues/types";
 import { errorResponse, successResponse } from "./template";
 
@@ -31,17 +32,31 @@ export async function handleTellerCallback(
     return errorResponse("Server configuration error. Please try again later.");
   }
 
-  const state = await verifyState(stateParam, secret);
-  if (!state) {
-    console.error("[Teller callback] State HMAC verification failed");
+  const db = createDb();
+  const callbackSession = await createAuth(db).api.getSession({ headers: request.headers });
+  if (!callbackSession) {
+    console.error("[Teller callback] Missing callback session");
     return errorResponse("Invalid connection state. Please try again.");
   }
 
-  const db = createDb();
+  const state = await consumeProviderAuthorizationState(
+    stateParam,
+    secret,
+    {
+      providerName: "Teller",
+      userId: callbackSession.user.id,
+      sessionId: callbackSession.session.id,
+    },
+    { db },
+  );
+  if (!state) {
+    console.error("[Teller callback] Invalid, expired, or consumed state");
+    return errorResponse("Invalid connection state. Please try again.");
+  }
 
   try {
     const providerRecord = await db.query.provider.findFirst({
-      where: { name: "Teller" },
+      where: { id: state.provider_id, name: "Teller" },
     });
     if (!providerRecord) return errorResponse("Provider configuration error.");
 
@@ -49,7 +64,7 @@ export async function handleTellerCallback(
       .insert(providerConnection)
       .values({
         provider_id: providerRecord.id,
-        user_id: state.userId,
+        user_id: state.user_id,
         secret: accessToken,
       })
       .onConflictDoUpdate({
@@ -60,47 +75,56 @@ export async function handleTellerCallback(
 
     if (!providerConn) return errorResponse("Failed to establish connection.");
 
-    let existingInstConn = await db.query.institutionConnection.findFirst({
-      where: {
-        institution_id: state.institutionId,
-        provider_connection_id: providerConn.id,
-      },
-    });
+    let completedConnection;
+    if (state.operation === "connect") {
+      const existingConnection = await db.query.institutionConnection.findFirst({
+        where: {
+          institution_id: state.institution_id,
+          provider_connection_id: providerConn.id,
+        },
+      });
+      if (existingConnection) return errorResponse("Connection already exists. Please reconnect.");
 
-    let isReconnect = false;
-    if (existingInstConn) {
-      isReconnect = true;
-      await db
-        .update(institutionConnection)
-        .set({ connection_id: enrollmentId, broken: false })
-        .where(eq(institutionConnection.id, existingInstConn.id));
-    } else {
       const [created] = await db
         .insert(institutionConnection)
         .values({
-          institution_id: state.institutionId,
+          institution_id: state.institution_id,
           provider_connection_id: providerConn.id,
           connection_id: enrollmentId,
         })
         .returning();
-      existingInstConn = created;
+      completedConnection = created;
+    } else if (state.institution_connection_id) {
+      const [updated] = await db
+        .update(institutionConnection)
+        .set({ connection_id: enrollmentId, broken: false })
+        .where(
+          and(
+            eq(institutionConnection.id, state.institution_connection_id),
+            eq(institutionConnection.institution_id, state.institution_id),
+            eq(institutionConnection.provider_connection_id, providerConn.id),
+          ),
+        )
+        .returning();
+      completedConnection = updated;
     }
 
-    if (!existingInstConn) return errorResponse("Failed to create connection.");
+    if (!completedConnection) return errorResponse("Failed to create connection.");
 
+    const isReconnect = state.operation !== "connect";
     const event: TellerWebhookEvent = {
       source: "teller",
       eventType: isReconnect ? "TRANSACTIONS_UPDATED" : "ENROLLMENT_CREATED",
       payload: {
-        userId: state.userId,
-        institutionConnectionId: existingInstConn.id,
+        userId: state.user_id,
+        institutionConnectionId: completedConnection.id,
       },
     };
 
     await env.WEBHOOK_QUEUE.send(event);
     console.log(`[Teller callback] enqueued ${event.eventType}`, {
-      userId: state.userId,
-      institutionConnectionId: existingInstConn.id,
+      userId: state.user_id,
+      institutionConnectionId: completedConnection.id,
       isReconnect,
     });
 

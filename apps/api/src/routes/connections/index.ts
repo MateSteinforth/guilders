@@ -36,7 +36,7 @@ export const connectionsRoutes = new Elysia({
   .use(authPlugin)
   .post(
     "",
-    async ({ body, user, db }) => {
+    async ({ body, user, session, db }) => {
       const providerId = parseId(body.provider_id);
       const institutionId = parseId(body.institution_id);
       if (!providerId || !institutionId) {
@@ -58,6 +58,9 @@ export const connectionsRoutes = new Elysia({
         const result = await provider.connect({
           userId: user.id,
           institutionId: institutionRecord.id,
+          providerId: providerRecord.id,
+          sessionId: session.id,
+          operation: "connect",
         });
 
         if (!result.success || !result.data?.redirectURI) {
@@ -100,7 +103,7 @@ export const connectionsRoutes = new Elysia({
   )
   .post(
     "/reconnect",
-    async ({ body, user, db }) => {
+    async ({ body, user, session, db }) => {
       const providerId = parseId(body.provider_id);
       const institutionId = parseId(body.institution_id);
       const accountId = parseId(body.account_id);
@@ -139,7 +142,11 @@ export const connectionsRoutes = new Elysia({
         const result = await provider.reconnect({
           userId: user.id,
           institutionId: institutionRecord.id,
+          providerId: providerRecord.id,
+          sessionId: session.id,
+          operation: "reconnect",
           connectionId: accountContext.institutionConnection.connection_id,
+          institutionConnectionId: accountContext.institutionConnection.id,
         });
 
         if (!result.success || !result.data?.redirectURI) {
@@ -172,7 +179,7 @@ export const connectionsRoutes = new Elysia({
   )
   .post(
     "/refresh",
-    async ({ body, user, db }) => {
+    async ({ body, user, session, db }) => {
       const providerId = parseId(body.provider_id);
       const institutionConnectionId = parseId(body.connection_id);
       if (!providerId || !institutionConnectionId) {
@@ -195,9 +202,15 @@ export const connectionsRoutes = new Elysia({
 
       try {
         const provider = getProvider(providerRecord.name as ProviderName);
-        const result = await provider.refreshConnection(
-          connectionContext.institutionConnection.connection_id,
-        );
+        const result = await provider.refreshConnection({
+          userId: user.id,
+          institutionId: connectionContext.institution.id,
+          providerId: providerRecord.id,
+          sessionId: session.id,
+          operation: "refresh",
+          connectionId: connectionContext.institutionConnection.connection_id,
+          institutionConnectionId: connectionContext.institutionConnection.id,
+        });
         if (!result.success) {
           return status(500, {
             error: result.error || "Failed to refresh connection",

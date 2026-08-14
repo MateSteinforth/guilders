@@ -1,5 +1,6 @@
 import { providerConnection } from "../../db/schema/provider-connections";
 import type { InsertTransaction } from "../../db/schema/transactions";
+import { findOwnedInstitutionConnection } from "../../lib/connection-ownership";
 import { createDb } from "../../lib/db";
 import type {
   AccountParams,
@@ -10,6 +11,7 @@ import type {
   ProviderAccount,
   ProviderInstitution,
   ProviderName,
+  RefreshConnectionParams,
   RefreshConnectionResult,
   RegisterUserResult,
   TransactionParams,
@@ -188,20 +190,23 @@ export class SnapTradeProvider implements IProvider {
     return this.connect(params);
   }
 
-  async refreshConnection(connectionId: string): Promise<RefreshConnectionResult> {
+  async refreshConnection(params: RefreshConnectionParams): Promise<RefreshConnectionResult> {
     const client = getSnapTradeClient();
     if (!client) return { success: false, error: "SnapTrade is not configured." };
     const db = createDb();
 
     try {
-      const instConn = await db.query.institutionConnection.findFirst({
-        where: { connection_id: connectionId },
-        with: {
-          providerConnection: true,
-          institution: true,
-        },
+      const instConn = await findOwnedInstitutionConnection(db, {
+        institutionConnectionId: params.institutionConnectionId,
+        userId: params.userId,
+        providerId: params.providerId,
+        institutionId: params.institutionId,
       });
-      if (!instConn?.providerConnection?.secret || !instConn.institution) {
+      if (
+        !instConn?.providerConnection?.secret ||
+        !instConn.institution ||
+        instConn.institutionConnection.connection_id !== params.connectionId
+      ) {
         return { success: false, error: "Connection not found" };
       }
 
@@ -218,7 +223,7 @@ export class SnapTradeProvider implements IProvider {
         userId: instConn.providerConnection.user_id,
         userSecret: instConn.providerConnection.secret,
         broker: brokerage.slug,
-        reconnect: connectionId,
+        reconnect: params.connectionId,
       });
 
       if (!response.data || !("redirectURI" in response.data) || !response.data.redirectURI) {
@@ -234,7 +239,7 @@ export class SnapTradeProvider implements IProvider {
       };
     } catch {
       console.error("[SnapTrade] refreshConnection failed", {
-        connectionId,
+        connectionId: params.connectionId,
       });
       return {
         success: false,

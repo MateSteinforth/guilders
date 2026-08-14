@@ -10,17 +10,6 @@ None.
 
 ## Ready — ordered
 
-### SEC-005 — Make provider authorization state short-lived and single-use (P0)
-
-- Outcome: Callbacks complete only the correct unexpired user/session/provider/institution/operation attempt.
-- Current gap: Signed state has only user/institution IDs; no expiry, nonce, provider/operation/session binding, or replay store.
-- Sources: `apps/api/src/providers/state.ts`, provider connect/callback handlers, persistence/bindings.
-- Acceptance: Random nonce/JTI, issued/expiry, provider, operation, user, institution, and supported session binding; atomic consume; expiry/replay/misbinding negative tests; Teller and EnableBanking share it.
-- Dependencies: Existing store preferred; human approval for a new binding/service.
-- Verification: State/callback tests, sandbox smoke tests, API checks.
-- Documentation: Callback trust boundary.
-- Review: Independent security; infrastructure review if changed.
-
 ### SEC-006 — Stop transporting Teller access tokens in URLs (P0)
 
 - Outcome: Teller credentials never enter URL/history/referrer/cache/query logs.
@@ -362,6 +351,16 @@ Detailed proposed behavior for all `MM-*` work is preserved in `docs/MONEYMONEY_
 - Review: Human product, legal/privacy, and security approval.
 
 ## Done
+
+### SEC-005 — Make provider authorization state short-lived and single-use (P0)
+
+- Outcome: Teller and EnableBanking callbacks complete only an exact, unexpired, single-use provider authorization attempt bound to the initiating user and Better Auth session.
+- Sources changed: App-owned provider-authorization-attempt schema and generated migration; signed-state lifecycle; connection route/provider contracts; Teller/EnableBanking callbacks; callback/state/route tests; architecture and failure records.
+- Acceptance evidence: Signed state exposes only version, random UUID JTI, issue time, and expiry; PostgreSQL binds provider, operation, user, institution, live session, and exact reconnect/refresh target; expiry is capped at ten minutes and session expiry; one atomic `DELETE ... USING ... RETURNING` validates and consumes before provider exchange or persistence; sequential/concurrent replay, expiry, tamper, unknown JTI, excessive lifetime, provider/user/same-user-session/institution/target misbinding, duplicate provider names, and revoked sessions fail closed; both callback families use the same lifecycle and signed cookie session.
+- Dependencies: Existing PostgreSQL and Better Auth session storage; no new runtime binding/service.
+- Verification: Focused state/callback/route/provider suites 29/29; full API suite 18 files, 41 suites, and 111/111 tests; API typecheck passed; root format check and lint passed; generated migration/snapshot and SQL inspected; `git diff --check` passed.
+- Documentation: Updated the callback trust boundary, persistence model, maintained cookie flow, bearer-only callback limitation, and test coverage in `docs/ARCHITECTURE.md`; recorded the signed-cookie testing lesson in `FAILURES.md`.
+- Review: Independent security review found one medium duplicate-provider-name persistence gap and one low documentation-byte issue; both were fixed, duplicate-name regressions were added, and final re-review found no remaining findings.
 
 ### SEC-004 — Remove provider credentials from API responses (P0)
 

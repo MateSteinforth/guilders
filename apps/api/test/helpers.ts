@@ -16,6 +16,7 @@ export async function resetTestDb(): Promise<void> {
   const db = createDb();
   await db.execute(sql`
     TRUNCATE TABLE
+      "provider_authorization_attempt",
       "oauth_access_token", "oauth_refresh_token", "oauth_consent", "oauth_client",
       "balance_snapshot", "document", "transaction", "account", "category",
       "institution_connection", "provider_connection", "institution", "provider",

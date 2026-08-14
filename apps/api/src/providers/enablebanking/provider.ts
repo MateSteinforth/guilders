@@ -5,7 +5,7 @@ import {
   findOwnedSyncedAccount,
 } from "../../lib/connection-ownership";
 import { createDb } from "../../lib/db";
-import { signState } from "../state";
+import { createProviderAuthorizationState } from "../state";
 import type {
   AccountParams,
   ConnectionParams,
@@ -15,6 +15,7 @@ import type {
   ProviderAccount,
   ProviderInstitution,
   ProviderName,
+  RefreshConnectionParams,
   RefreshConnectionResult,
   RegisterUserResult,
   TransactionParams,
@@ -189,8 +190,16 @@ export class EnableBankingProvider implements IProvider {
           error: "Provider connections are not configured (GUILDERS_SECRET).",
         };
 
-      const state = await signState(
-        { userId: params.userId, institutionId: params.institutionId },
+      const state = await createProviderAuthorizationState(
+        {
+          providerId: params.providerId,
+          providerName: this.name,
+          operation: params.operation,
+          userId: params.userId,
+          institutionId: params.institutionId,
+          sessionId: params.sessionId,
+          institutionConnectionId: params.institutionConnectionId,
+        },
         secret,
       );
 
@@ -219,18 +228,24 @@ export class EnableBankingProvider implements IProvider {
     return this.connect(params);
   }
 
-  async refreshConnection(connectionId: string): Promise<RefreshConnectionResult> {
+  async refreshConnection(params: RefreshConnectionParams): Promise<RefreshConnectionResult> {
     const config = getConfig();
     if (!config) return { success: false, error: "EnableBanking is not configured." };
     const client = this.createClient(config);
     const db = createDb();
 
     try {
-      const instConn = await db.query.institutionConnection.findFirst({
-        where: { connection_id: connectionId },
-        with: { providerConnection: true, institution: true },
+      const instConn = await findOwnedInstitutionConnection(db, {
+        institutionConnectionId: params.institutionConnectionId,
+        userId: params.userId,
+        providerId: params.providerId,
+        institutionId: params.institutionId,
       });
-      if (!instConn?.providerConnection || !instConn.institution) {
+      if (
+        !instConn?.providerConnection ||
+        !instConn.institution ||
+        instConn.institutionConnection.connection_id !== params.connectionId
+      ) {
         return { success: false, error: "Connection not found" };
       }
 
@@ -248,8 +263,16 @@ export class EnableBankingProvider implements IProvider {
           error: "Provider connections are not configured (GUILDERS_SECRET).",
         };
 
-      const state = await signState(
-        { userId: instConn.providerConnection.user_id, institutionId: instConn.institution_id },
+      const state = await createProviderAuthorizationState(
+        {
+          providerId: params.providerId,
+          providerName: this.name,
+          operation: params.operation,
+          userId: params.userId,
+          institutionId: params.institutionId,
+          sessionId: params.sessionId,
+          institutionConnectionId: params.institutionConnectionId,
+        },
         secret,
       );
 
@@ -259,7 +282,7 @@ export class EnableBankingProvider implements IProvider {
         aspspCountry: decoded.country,
         redirectUrl: `${backendUrl}/callback/providers/enablebanking`,
         state,
-        userId: instConn.providerConnection.user_id,
+        userId: params.userId,
       });
 
       return {

@@ -82,3 +82,14 @@ Record reusable lessons from mistakes, regressions, environment problems, mislea
 - Prevention: For secret-redaction checks, inject sentinels at the lowest untrusted adapter and exercise every real propagation layer; a mock of the boundary under review cannot prove its internal logging behavior.
 - Evidence: Focused provider/route suites pass 19/19, API typecheck passes, and independent re-review found no remaining SEC-004 findings.
 - Status: Resolved
+
+### F-007 — Raw Better Auth session tokens are not valid cookies
+
+- Date: 2026-08-14
+- Context: SEC-005 callback-session browser-flow verification.
+- Symptom: Callback tests passed with a bearer header but failed with a manually constructed cookie even though the stored session token was valid.
+- Cause: Better Auth signs the session-token cookie value; placing the raw database token in `better-auth.session_token` cannot authenticate a browser request.
+- Correction: Built the test cookie from Better Auth's configured cookie name and HMAC signature, then exercised Teller and EnableBanking callbacks through that cookie path.
+- Prevention: Session-cookie tests must use an actual `Set-Cookie` value or the auth library's signing/configuration primitives; never treat a persisted bearer token as a cookie value.
+- Evidence: The raw-cookie focused run failed both callback cases with `Missing callback session`; the signed configured cookie restored authenticated callback behavior.
+- Status: Resolved

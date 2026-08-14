@@ -17,7 +17,21 @@ export type ProviderInstitution = {
 export type ConnectionParams = {
   userId: string;
   institutionId: number;
+  providerId: number;
+  sessionId: string;
+  operation: "connect" | "reconnect";
   connectionId?: string;
+  institutionConnectionId?: number;
+};
+
+export type RefreshConnectionParams = {
+  userId: string;
+  institutionId: number;
+  providerId: number;
+  sessionId: string;
+  operation: "refresh";
+  connectionId: string;
+  institutionConnectionId: number;
 };
 
 export type AccountParams = {
@@ -82,7 +96,7 @@ export interface IProvider {
   deregisterUser(userId: string, options?: DeregisterUserOptions): Promise<DeregisterUserResult>;
   connect(params: ConnectionParams): Promise<ConnectResult>;
   reconnect(params: ConnectionParams): Promise<ConnectResult>;
-  refreshConnection(connectionId: string): Promise<RefreshConnectionResult>;
+  refreshConnection(params: RefreshConnectionParams): Promise<RefreshConnectionResult>;
   getAccounts(params: AccountParams): Promise<ProviderAccount[]>;
   getTransactions(params: TransactionParams): Promise<InsertTransaction[]>;
 }

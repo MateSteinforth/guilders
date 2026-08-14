@@ -53,6 +53,7 @@ user --> provider_connection --> institution_connection --> account --> transact
 - Conversations, document metadata, webhook registrations, auth/OAuth state, and provider connections are directly user-scoped. Institution-connection ownership is derived through its provider connection.
 - Connection create/reconnect/refresh and sync resolve an exact owned chain before provider calls. The shared resolver requires account ownership, provider-connection ownership, and agreement between the institution and provider; provider transaction fetches are also bound to the exact local account, user, and institution connection.
 - Provider registration stores upstream credentials only in `provider_connection`. Public provider-connection and nested institution-connection DTOs expose only connection ID, provider ID, and timestamps; their handlers select only those public columns. Registration and SnapTrade connection errors discard arbitrary upstream text before logs or API responses.
+- Teller and EnableBanking authorization attempts live in `provider_authorization_attempt`. Each signed opaque state carries only version, random JTI, issue time, and expiry; PostgreSQL binds it to the exact user, live Better Auth session, provider, institution, operation, and reconnect/refresh target. A callback must present the same authenticated session and atomically consumes the attempt with `DELETE ... RETURNING` before any provider exchange or local mutation. Attempts expire after at most ten minutes and no later than their initiating session.
 - Document blobs live in the per-user `USER_BUCKET` R2 binding.
 - Currency, rate, country, provider, and institution tables are shared reference data.
 
@@ -66,7 +67,7 @@ Better Auth provides email/password, bearer/session, API keys, JWT, 2FA, passkey
 
 ### Financial data and providers
 
-Implemented adapters are EnableBanking, SnapTrade, and Teller. EnableBanking/Teller are pull-based; SnapTrade is holdings/webhook oriented. Callbacks dispatch before Elysia. Provider events and cleanup use `guilders-webhook-events` with batching, retries, and a DLQ.
+Implemented adapters are EnableBanking, SnapTrade, and Teller. EnableBanking/Teller are pull-based; SnapTrade is holdings/webhook oriented. Callbacks dispatch before Elysia, explicitly authenticate the returning Better Auth session, and consume the persisted provider-authorization attempt before acting. The maintained dashboard flow uses credentialed cookies; a bearer-only client must arrange for the same Guilders session to be present in the callback browser. Provider events and cleanup use `guilders-webhook-events` with batching, retries, and a DLQ.
 
 Schedules run hourly rate sync via Frankfurter, daily institution sync, six-hour connection sync, and daily balance snapshots.
 
@@ -99,13 +100,13 @@ API deploy runs migrations before Worker deploy. Dashboard, docs, and website de
 
 ## Known seams and limitations
 
-- `SEC-*` in `TASKS.md` tracks vulnerable dependencies, connection ownership/credential exposure, replayable provider state, permissive CORS/scope behavior, rate-limit bypass, SSRF, document hardening, and AI mutation policy.
+- `SEC-*` in `TASKS.md` tracks vulnerable dependencies, connection ownership/credential storage, permissive CORS/scope behavior, rate-limit bypass, SSRF, document hardening, and AI mutation policy.
 - Provider secrets are plaintext `varchar`; encryption and rotation remain proposed under `SEC-007`.
 - Database foreign keys do not yet enforce that an account owner matches the linked provider-connection owner or that an institution connection's institution and provider connection share a provider. Application queries fail closed on either mismatch; `SEC-017` stages a preflight data audit and composite database constraint design before rollout.
 - User webhooks deliver directly under `waitUntil`, not the retrying provider-event queue.
 - Self-hosting automation provisions PostgreSQL only, not the full stack.
 - Documentation has stale providers, endpoints, variables, fields, and commands.
-- API tests cover core routes/basic MCP; provider callbacks/connections, queues, cron, chat, billing, and webhooks have gaps. Other apps have no tests.
+- API tests cover core routes/basic MCP plus provider authorization-state and callback trust boundaries; provider callback business cases, queues, cron, chat, billing, and webhooks still have gaps. Other apps have no tests.
 - Mobile is provisional, absent from CI/deploy, and has a likely dead misspelled `app.configg.ts` beside `app.json`.
 - MoneyMoney migration is proposed, not implemented; its domain roadmap is `docs/MONEYMONEY_MIGRATION.md` and authoritative status is in `TASKS.md`.
 

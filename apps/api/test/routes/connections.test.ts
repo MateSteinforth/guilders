@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const providerMocks = vi.hoisted(() => ({
+  connect: vi.fn(),
   getProvider: vi.fn(),
   reconnect: vi.fn(),
   refreshConnection: vi.fn(),
@@ -168,10 +169,15 @@ describe("Connection ownership", () => {
   });
 
   beforeEach(() => {
+    providerMocks.connect.mockReset();
     providerMocks.getProvider.mockReset();
     providerMocks.reconnect.mockReset();
     providerMocks.refreshConnection.mockReset();
     providerMocks.registerUser.mockReset();
+    providerMocks.connect.mockResolvedValue({
+      success: true,
+      data: { redirectURI: "https://provider.test/connect", type: "popup" },
+    });
     providerMocks.reconnect.mockResolvedValue({
       success: true,
       data: { redirectURI: "https://provider.test/reconnect", type: "popup" },
@@ -185,6 +191,7 @@ describe("Connection ownership", () => {
       data: { userId: userA, userSecret: "rotated-owner-secret" },
     });
     providerMocks.getProvider.mockReturnValue({
+      connect: providerMocks.connect,
       reconnect: providerMocks.reconnect,
       refreshConnection: providerMocks.refreshConnection,
       registerUser: providerMocks.registerUser,
@@ -341,6 +348,27 @@ describe("Connection ownership", () => {
     expect(serializedContracts).not.toContain('"user_id":');
   });
 
+  it("binds create initiation to the validated provider, institution, user, and session", async () => {
+    const response = await authedFetch("/api/connections", tokenA, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider_id: String(tellerProviderId),
+        institution_id: String(tellerInstitutionId),
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(providerMocks.getProvider).toHaveBeenCalledWith("Teller");
+    expect(providerMocks.connect).toHaveBeenCalledWith({
+      userId: userA,
+      institutionId: tellerInstitutionId,
+      providerId: tellerProviderId,
+      sessionId: expect.any(String),
+      operation: "connect",
+    });
+  });
+
   it("rejects create when the institution does not belong to the requested provider", async () => {
     const response = await authedFetch("/api/connections", tokenA, {
       method: "POST",
@@ -443,7 +471,15 @@ describe("Connection ownership", () => {
 
     expect(response.status).toBe(200);
     expect(providerMocks.getProvider).toHaveBeenCalledWith("Teller");
-    expect(providerMocks.refreshConnection).toHaveBeenCalledWith("owner-connection");
+    expect(providerMocks.refreshConnection).toHaveBeenCalledWith({
+      userId: userA,
+      institutionId: tellerInstitutionId,
+      providerId: tellerProviderId,
+      sessionId: expect.any(String),
+      operation: "refresh",
+      connectionId: "owner-connection",
+      institutionConnectionId: ownedInstitutionConnectionId,
+    });
   });
 
   it("passes only the validated owned connection to reconnect", async () => {
@@ -462,7 +498,11 @@ describe("Connection ownership", () => {
     expect(providerMocks.reconnect).toHaveBeenCalledWith({
       userId: userA,
       institutionId: tellerInstitutionId,
+      providerId: tellerProviderId,
+      sessionId: expect.any(String),
+      operation: "reconnect",
       connectionId: "owner-connection",
+      institutionConnectionId: ownedInstitutionConnectionId,
     });
   });
 
