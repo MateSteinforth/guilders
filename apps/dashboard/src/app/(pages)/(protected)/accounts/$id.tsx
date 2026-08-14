@@ -99,6 +99,7 @@ function AccountPage() {
     if (result.redirectURI && result.type) {
       openProviderDialog({
         redirectUri: result.redirectURI,
+        authorizationState: result.authorizationState,
         operation: "reconnect",
         redirectType: result.type,
       });

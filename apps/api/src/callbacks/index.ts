@@ -14,7 +14,7 @@ export async function handleCallback(request: Request, env: Env, url: URL): Prom
   }
 
   if (path === "/callback/providers/teller") {
-    return handleTellerCallback(request, env, url);
+    return handleTellerCallback(request, env);
   }
 
   return Response.json({ error: "Not found" }, { status: 404 });

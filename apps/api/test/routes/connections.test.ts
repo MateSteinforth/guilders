@@ -176,15 +176,27 @@ describe("Connection ownership", () => {
     providerMocks.registerUser.mockReset();
     providerMocks.connect.mockResolvedValue({
       success: true,
-      data: { redirectURI: "https://provider.test/connect", type: "popup" },
+      data: {
+        redirectURI: "https://provider.test/connect",
+        type: "popup",
+        authorizationState: "connect-state",
+      },
     });
     providerMocks.reconnect.mockResolvedValue({
       success: true,
-      data: { redirectURI: "https://provider.test/reconnect", type: "popup" },
+      data: {
+        redirectURI: "https://provider.test/reconnect",
+        type: "popup",
+        authorizationState: "reconnect-state",
+      },
     });
     providerMocks.refreshConnection.mockResolvedValue({
       success: true,
-      data: { redirectURI: "https://provider.test/refresh", type: "popup" },
+      data: {
+        redirectURI: "https://provider.test/refresh",
+        type: "popup",
+        authorizationState: "refresh-state",
+      },
     });
     providerMocks.registerUser.mockResolvedValue({
       success: true,
@@ -343,6 +355,7 @@ describe("Connection ownership", () => {
       institutionConnections: spec.paths?.["/api/institution-connection"],
       institutionConnection: spec.paths?.["/api/institution-connection/{id}"],
     };
+    expect(spec.paths?.["/api/connections/teller/complete"]).toBeUndefined();
     const serializedContracts = JSON.stringify(publicContracts);
     expect(serializedContracts).not.toContain('"secret":');
     expect(serializedContracts).not.toContain('"user_id":');
@@ -351,7 +364,10 @@ describe("Connection ownership", () => {
   it("binds create initiation to the validated provider, institution, user, and session", async () => {
     const response = await authedFetch("/api/connections", tokenA, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3002",
+      },
       body: JSON.stringify({
         provider_id: String(tellerProviderId),
         institution_id: String(tellerInstitutionId),
@@ -359,6 +375,11 @@ describe("Connection ownership", () => {
     });
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    await expect(response.clone().json()).resolves.toMatchObject({
+      authorizationState: "connect-state",
+    });
     expect(providerMocks.getProvider).toHaveBeenCalledWith("Teller");
     expect(providerMocks.connect).toHaveBeenCalledWith({
       userId: userA,
@@ -367,6 +388,51 @@ describe("Connection ownership", () => {
       sessionId: expect.any(String),
       operation: "connect",
     });
+  });
+
+  it("rejects every Teller initiation operation from missing or untrusted origins", async () => {
+    const requests = [
+      {
+        path: "/api/connections",
+        body: {
+          provider_id: String(tellerProviderId),
+          institution_id: String(tellerInstitutionId),
+        },
+      },
+      {
+        path: "/api/connections/reconnect",
+        body: {
+          provider_id: String(tellerProviderId),
+          institution_id: String(tellerInstitutionId),
+          account_id: String(ownedAccountId),
+        },
+      },
+      {
+        path: "/api/connections/refresh",
+        body: {
+          provider_id: String(tellerProviderId),
+          connection_id: String(ownedInstitutionConnectionId),
+        },
+      },
+    ];
+
+    for (const request of requests) {
+      for (const origin of [undefined, "https://attacker.example"]) {
+        const headers = new Headers({ "Content-Type": "application/json" });
+        if (origin) headers.set("Origin", origin);
+        const response = await authedFetch(request.path, tokenA, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(request.body),
+        });
+        expect(response.status).toBe(403);
+      }
+    }
+
+    expect(providerMocks.getProvider).not.toHaveBeenCalled();
+    expect(providerMocks.connect).not.toHaveBeenCalled();
+    expect(providerMocks.reconnect).not.toHaveBeenCalled();
+    expect(providerMocks.refreshConnection).not.toHaveBeenCalled();
   });
 
   it("rejects create when the institution does not belong to the requested provider", async () => {
@@ -417,7 +483,10 @@ describe("Connection ownership", () => {
   it("rejects reconnect when the requested institution does not match the account chain", async () => {
     const response = await authedFetch("/api/connections/reconnect", tokenA, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3002",
+      },
       body: JSON.stringify({
         provider_id: String(tellerProviderId),
         institution_id: String(alternateTellerInstitutionId),
@@ -462,7 +531,10 @@ describe("Connection ownership", () => {
   it("passes only the validated owned connection to refresh", async () => {
     const response = await authedFetch("/api/connections/refresh", tokenA, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3002",
+      },
       body: JSON.stringify({
         provider_id: String(tellerProviderId),
         connection_id: String(ownedInstitutionConnectionId),
@@ -470,6 +542,9 @@ describe("Connection ownership", () => {
     });
 
     expect(response.status).toBe(200);
+    await expect(response.clone().json()).resolves.toMatchObject({
+      authorizationState: "refresh-state",
+    });
     expect(providerMocks.getProvider).toHaveBeenCalledWith("Teller");
     expect(providerMocks.refreshConnection).toHaveBeenCalledWith({
       userId: userA,
@@ -485,7 +560,10 @@ describe("Connection ownership", () => {
   it("passes only the validated owned connection to reconnect", async () => {
     const response = await authedFetch("/api/connections/reconnect", tokenA, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3002",
+      },
       body: JSON.stringify({
         provider_id: String(tellerProviderId),
         institution_id: String(tellerInstitutionId),

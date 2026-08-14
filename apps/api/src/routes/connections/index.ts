@@ -1,3 +1,4 @@
+import { env as cfEnv } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { Elysia, status, t } from "elysia";
 
@@ -10,6 +11,7 @@ import {
   findOwnedSyncedAccount,
 } from "../../lib/connection-ownership";
 import { syncAccountData } from "../../lib/sync-connection-data";
+import { completeTellerConnection } from "../../lib/teller-connection-completion";
 import { authPlugin } from "../../middleware/auth";
 import { getProvider } from "../../providers";
 import type { ProviderName } from "../../providers/types";
@@ -26,6 +28,70 @@ import {
 } from "./types";
 import { parseId } from "./utils";
 
+type TellerCompletionBody = {
+  access_token: string;
+  enrollment_id: string;
+  state: string;
+};
+
+const TELLER_COMPLETION_ERROR = "Unable to complete Teller connection";
+const TELLER_DASHBOARD_ONLY_ERROR = "Teller connections must be completed from the dashboard";
+const SENSITIVE_CONNECTION_PATHS = new Set([
+  "/api/connections",
+  "/api/connections/reconnect",
+  "/api/connections/refresh",
+  "/api/connections/teller/complete",
+]);
+
+function normalizedRequestPath(request: Request): string {
+  const path = new URL(request.url).pathname;
+  return path.length > 1 ? path.replace(/\/+$/, "") : path;
+}
+
+function hasExpectedDashboardOrigin(request: Request): boolean {
+  const origin = request.headers.get("Origin");
+  const dashboardUrl = process.env.DASHBOARD_URL;
+  if (!origin || !dashboardUrl) return false;
+
+  try {
+    return origin === new URL(dashboardUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
+function parseTellerCompletionBody(body: unknown): TellerCompletionBody | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+
+  const record = body as Record<string, unknown>;
+  if (Object.keys(record).toSorted().join(",") !== "access_token,enrollment_id,state") {
+    return null;
+  }
+
+  const accessToken = record.access_token;
+  const enrollmentId = record.enrollment_id;
+  const state = record.state;
+  if (
+    typeof accessToken !== "string" ||
+    accessToken.length < 1 ||
+    accessToken.length > 4096 ||
+    typeof enrollmentId !== "string" ||
+    enrollmentId.length < 1 ||
+    enrollmentId.length > 255 ||
+    typeof state !== "string" ||
+    state.length < 1 ||
+    state.length > 2048
+  ) {
+    return null;
+  }
+
+  return {
+    access_token: accessToken,
+    enrollment_id: enrollmentId,
+    state,
+  };
+}
+
 export const connectionsRoutes = new Elysia({
   prefix: "/connections",
   detail: {
@@ -33,10 +99,64 @@ export const connectionsRoutes = new Elysia({
     security: [{ apiKeyAuth: [] }, { bearerAuth: [] }],
   },
 })
+  .onRequest(({ request, set }) => {
+    if (!SENSITIVE_CONNECTION_PATHS.has(normalizedRequestPath(request))) return;
+    set.headers["Cache-Control"] = "no-store";
+    set.headers.Pragma = "no-cache";
+    set.headers["Referrer-Policy"] = "no-referrer";
+    set.headers["X-Content-Type-Options"] = "nosniff";
+  })
+  .onError(({ code, request, set }) => {
+    if (normalizedRequestPath(request) !== "/api/connections/teller/complete") return;
+    set.status = code === "PARSE" || code === "VALIDATION" ? 400 : 500;
+    return { error: TELLER_COMPLETION_ERROR };
+  })
   .use(authPlugin)
   .post(
+    "/teller/complete",
+    async ({ body, user, session, db, request }) => {
+      if (!hasExpectedDashboardOrigin(request)) {
+        return status(403, { error: TELLER_COMPLETION_ERROR });
+      }
+
+      const completion = parseTellerCompletionBody(body);
+      if (!completion) return status(400, { error: TELLER_COMPLETION_ERROR });
+
+      const result = await completeTellerConnection(db, cfEnv.WEBHOOK_QUEUE, {
+        accessToken: completion.access_token,
+        enrollmentId: completion.enrollment_id,
+        stateToken: completion.state,
+        userId: user.id,
+        sessionId: session.id,
+      });
+      if (!result.success) {
+        const responseStatus =
+          result.reason === "invalid_state" || result.reason === "conflict" ? 400 : 500;
+        return status(responseStatus, { error: TELLER_COMPLETION_ERROR });
+      }
+
+      return { success: true as const };
+    },
+    {
+      auth: true,
+      body: t.Unknown(),
+      response: {
+        200: t.Object({ success: t.Literal(true) }),
+        400: errorSchema,
+        403: errorSchema,
+        500: errorSchema,
+      },
+      detail: {
+        hide: true,
+        summary: "Complete Teller connection",
+        description:
+          "Consume a session-bound authorization state and store Teller credentials from an authenticated request body",
+      },
+    },
+  )
+  .post(
     "",
-    async ({ body, user, session, db }) => {
+    async ({ body, user, session, db, request }) => {
       const providerId = parseId(body.provider_id);
       const institutionId = parseId(body.institution_id);
       if (!providerId || !institutionId) {
@@ -52,6 +172,9 @@ export const connectionsRoutes = new Elysia({
         where: { id: institutionId, provider_id: providerId },
       });
       if (!institutionRecord) return status(404, { error: "Institution not found" });
+      if (providerRecord.name === "Teller" && !hasExpectedDashboardOrigin(request)) {
+        return status(403, { error: TELLER_DASHBOARD_ONLY_ERROR });
+      }
 
       try {
         const provider = getProvider(providerRecord.name as ProviderName);
@@ -93,6 +216,7 @@ export const connectionsRoutes = new Elysia({
         200: connectionResultSchema,
         400: errorSchema,
         404: errorSchema,
+        403: errorSchema,
         500: errorSchema,
       },
       detail: {
@@ -103,7 +227,7 @@ export const connectionsRoutes = new Elysia({
   )
   .post(
     "/reconnect",
-    async ({ body, user, session, db }) => {
+    async ({ body, user, session, db, request }) => {
       const providerId = parseId(body.provider_id);
       const institutionId = parseId(body.institution_id);
       const accountId = parseId(body.account_id);
@@ -122,6 +246,9 @@ export const connectionsRoutes = new Elysia({
         where: { id: institutionId, provider_id: providerId },
       });
       if (!institutionRecord) return status(404, { error: "Institution not found" });
+      if (providerRecord.name === "Teller" && !hasExpectedDashboardOrigin(request)) {
+        return status(403, { error: TELLER_DASHBOARD_ONLY_ERROR });
+      }
 
       const accountContext = await findOwnedSyncedAccount(db, {
         accountId,
@@ -169,6 +296,7 @@ export const connectionsRoutes = new Elysia({
         200: connectionResultSchema,
         400: errorSchema,
         404: errorSchema,
+        403: errorSchema,
         500: errorSchema,
       },
       detail: {
@@ -179,7 +307,7 @@ export const connectionsRoutes = new Elysia({
   )
   .post(
     "/refresh",
-    async ({ body, user, session, db }) => {
+    async ({ body, user, session, db, request }) => {
       const providerId = parseId(body.provider_id);
       const institutionConnectionId = parseId(body.connection_id);
       if (!providerId || !institutionConnectionId) {
@@ -190,6 +318,9 @@ export const connectionsRoutes = new Elysia({
         where: { id: providerId },
       });
       if (!providerRecord) return status(404, { error: "Provider not found" });
+      if (providerRecord.name === "Teller" && !hasExpectedDashboardOrigin(request)) {
+        return status(403, { error: TELLER_DASHBOARD_ONLY_ERROR });
+      }
 
       const connectionContext = await findOwnedInstitutionConnection(db, {
         institutionConnectionId,
@@ -220,6 +351,7 @@ export const connectionsRoutes = new Elysia({
           success: true,
           redirectURI: result.data?.redirectURI,
           type: result.data?.type,
+          authorizationState: result.data?.authorizationState,
         };
       } catch (error) {
         return status(500, {
@@ -234,6 +366,7 @@ export const connectionsRoutes = new Elysia({
         200: refreshResultSchema,
         400: errorSchema,
         404: errorSchema,
+        403: errorSchema,
         500: errorSchema,
       },
       detail: {

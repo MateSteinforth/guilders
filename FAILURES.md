@@ -93,3 +93,14 @@ Record reusable lessons from mistakes, regressions, environment problems, mislea
 - Prevention: Session-cookie tests must use an actual `Set-Cookie` value or the auth library's signing/configuration primitives; never treat a persisted bearer token as a cookie value.
 - Evidence: The raw-cookie focused run failed both callback cases with `Missing callback session`; the signed configured cookie restored authenticated callback behavior.
 - Status: Resolved
+
+### F-008 — Origin-gated tests can stop before the intended security boundary
+
+- Date: 2026-08-14
+- Context: SEC-006 Teller dashboard-Origin enforcement.
+- Symptom: An existing reconnect ownership test expected a 404 but received the new 403 Origin rejection.
+- Cause: The fixture omitted the trusted dashboard Origin, so the request correctly stopped before its intended ownership assertion.
+- Correction: Added the trusted Origin only to tests intended to exercise deeper Teller boundaries and kept separate missing/untrusted-Origin negatives.
+- Prevention: For layered security routes, supply all outer trust prerequisites when testing an inner invariant; separately assert each outer rejection and that downstream provider work does not run.
+- Evidence: The first focused SEC-006 run failed 1/28; the corrected four-file suite passed 28/28.
+- Status: Resolved

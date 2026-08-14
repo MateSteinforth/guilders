@@ -101,15 +101,26 @@ function getTemplate({
 `;
 }
 
-export const htmlResponse = (status: "success" | "error", message: string) =>
-  new Response(getTemplate({ status, message }), {
-    headers: {
-      "Content-Type": "text/html",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
-    },
-  });
+export const htmlResponse = (
+  status: "success" | "error",
+  message: string,
+  init: ResponseInit = {},
+) => {
+  const headers = new Headers(init.headers);
+  headers.set("Content-Type", "text/html");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set(
+    "Content-Security-Policy",
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+  );
+  headers.set("Cache-Control", "no-store");
+  headers.set("Pragma", "no-cache");
+  headers.set("Referrer-Policy", "no-referrer");
 
-export const errorResponse = (message: string) => htmlResponse("error", message);
-export const successResponse = (message: string) => htmlResponse("success", message);
+  return new Response(getTemplate({ status, message }), { ...init, headers });
+};
+
+export const errorResponse = (message: string, init?: ResponseInit) =>
+  htmlResponse("error", message, init);
+export const successResponse = (message: string, init?: ResponseInit) =>
+  htmlResponse("success", message, init);

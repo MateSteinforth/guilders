@@ -3,12 +3,14 @@ import { t } from "elysia";
 export const connectionResultSchema = t.Object({
   redirectURI: t.String(),
   type: t.Union([t.Literal("redirect"), t.Literal("popup")]),
+  authorizationState: t.Optional(t.String()),
 });
 
 export const refreshResultSchema = t.Object({
   success: t.Boolean(),
   redirectURI: t.Optional(t.String()),
   type: t.Optional(t.Union([t.Literal("redirect"), t.Literal("popup")])),
+  authorizationState: t.Optional(t.String()),
 });
 
 export const providerOnlySchema = t.Object({
@@ -38,4 +40,5 @@ export const syncSchema = t.Object({
 export type ConnectionResponse = {
   redirectURI: string;
   type: "redirect" | "popup";
+  authorizationState?: string;
 };

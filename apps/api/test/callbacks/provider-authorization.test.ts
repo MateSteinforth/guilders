@@ -11,9 +11,12 @@ vi.mock("../../src/providers/enablebanking/client", () => ({
   },
 }));
 
+import { handleCallback } from "../../src/callbacks";
 import { handleEnableBankingCallback } from "../../src/callbacks/enablebanking";
 import { handleTellerCallback } from "../../src/callbacks/teller";
+import { institutionConnection } from "../../src/db/schema/institution-connections";
 import { institution } from "../../src/db/schema/institutions";
+import { providerConnection } from "../../src/db/schema/provider-connections";
 import { provider } from "../../src/db/schema/providers";
 import { getAuth } from "../../src/lib/auth";
 import { createDb } from "../../src/lib/db";
@@ -42,6 +45,22 @@ function callbackEnv(send = vi.fn()) {
   };
 }
 
+async function tellerWebhookSignature(body: string, secret: string, timestamp: string) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`${timestamp}.${body}`),
+  );
+  return `t=${timestamp},v1=${Buffer.from(digest).toString("hex")}`;
+}
+
 describe("provider authorization callbacks", () => {
   beforeEach(async () => {
     await resetTestDb();
@@ -53,111 +72,110 @@ describe("provider authorization callbacks", () => {
     process.env.ENABLEBANKING_CLIENT_PRIVATE_KEY = "test-private-key";
   });
 
-  it("binds Teller completion to the initiating session and rejects replay", async () => {
-    const owner = await signUpTestUser(uniqueTestEmail("teller-callback-owner"));
-    const other = await signUpTestUser(uniqueTestEmail("teller-callback-other"));
-    const sessionId = await sessionIdForToken(owner.token);
-    const db = createDb();
-    const [decoyTeller, teller] = await db
-      .insert(provider)
-      .values([
-        { name: "Teller", logo_url: "https://example.test/decoy-teller.svg" },
-        { name: "Teller", logo_url: "https://example.test/teller.svg" },
-      ])
-      .returning();
-    if (!decoyTeller || !teller) throw new Error("Expected Teller fixtures");
-    const [bank] = await db
-      .insert(institution)
-      .values({
-        name: "Teller Bank",
-        logo_url: "https://example.test/teller-bank.svg",
-        provider_id: teller.id,
-        provider_institution_id: "teller-bank",
-      })
-      .returning();
-    if (!bank) throw new Error("Expected institution fixture");
-
-    const state = await createProviderAuthorizationState(
-      {
-        providerId: teller.id,
-        providerName: "Teller",
-        operation: "connect",
-        userId: owner.userId,
-        institutionId: bank.id,
-        sessionId,
-      },
-      process.env.GUILDERS_SECRET!,
-    );
+  it("rejects legacy Teller browser completion without reading or echoing query credentials", async () => {
+    const accessToken = "legacy-access-token-sentinel";
+    const state = "legacy-state-sentinel";
     const url = new URL(
-      `http://localhost:8787/callback/providers/teller?access_token=owner-token&enrollment_id=owner-enrollment&state=${encodeURIComponent(state)}`,
+      `http://localhost:8787/callback/providers/teller?access_token=${accessToken}&enrollment_id=legacy-enrollment&state=${state}`,
     );
     const { env, send } = callbackEnv();
 
-    const wrongSession = await handleTellerCallback(
-      await callbackRequest(url, other.token),
-      env,
-      url,
-    );
-    expect(await wrongSession.text()).toContain('stage: "error"');
+    const response = await handleTellerCallback(new Request(url), env);
+    const body = await response.text();
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(body).not.toContain(accessToken);
+    expect(body).not.toContain(state);
     expect(send).not.toHaveBeenCalled();
+  });
 
-    const success = await handleTellerCallback(await callbackRequest(url, owner.token), env, url);
-    expect(await success.text()).toContain('stage: "success"');
-    expect(send).toHaveBeenCalledTimes(1);
-
-    const replay = await handleTellerCallback(await callbackRequest(url, owner.token), env, url);
-    expect(await replay.text()).toContain('stage: "error"');
-    expect(send).toHaveBeenCalledTimes(1);
-
-    const storedProviderConnection = await db.query.providerConnection.findFirst({
-      where: { provider_id: teller.id, user_id: owner.userId },
-    });
-    expect(storedProviderConnection?.secret).toBe("owner-token");
-    await expect(
-      db.query.providerConnection.findFirst({
-        where: { provider_id: decoyTeller.id, user_id: owner.userId },
-      }),
-    ).resolves.toBeUndefined();
-    const storedConnection = await db.query.institutionConnection.findFirst({
-      where: {
+  it("preserves top-level signed Teller webhook dispatch and mapped queueing", async () => {
+    const owner = await signUpTestUser(uniqueTestEmail("teller-webhook-owner"));
+    const db = createDb();
+    const [teller] = await db
+      .insert(provider)
+      .values({ name: "Teller", logo_url: "https://example.test/teller.svg" })
+      .returning();
+    if (!teller) throw new Error("Expected Teller provider");
+    const [bank] = await db
+      .insert(institution)
+      .values({
+        name: "Teller Webhook Bank",
+        logo_url: "https://example.test/teller-webhook-bank.svg",
+        provider_id: teller.id,
+        provider_institution_id: "teller-webhook-bank",
+      })
+      .returning();
+    if (!bank) throw new Error("Expected Teller institution");
+    const [savedProviderConnection] = await db
+      .insert(providerConnection)
+      .values({
+        provider_id: teller.id,
+        user_id: owner.userId,
+        secret: "stored-webhook-token",
+      })
+      .returning();
+    if (!savedProviderConnection) throw new Error("Expected provider connection");
+    const [savedInstitutionConnection] = await db
+      .insert(institutionConnection)
+      .values({
         institution_id: bank.id,
-        provider_connection_id: storedProviderConnection?.id,
-      },
-    });
-    expect(storedConnection?.connection_id).toBe("owner-enrollment");
-    if (!storedConnection) throw new Error("Expected stored Teller connection");
+        provider_connection_id: savedProviderConnection.id,
+        connection_id: "test-enrollment",
+      })
+      .returning();
+    if (!savedInstitutionConnection) throw new Error("Expected institution connection");
 
-    const reconnectState = await createProviderAuthorizationState(
-      {
-        providerId: teller.id,
-        providerName: "Teller",
-        operation: "reconnect",
-        userId: owner.userId,
-        institutionId: bank.id,
-        sessionId,
-        institutionConnectionId: storedConnection.id,
-      },
-      process.env.GUILDERS_SECRET!,
-    );
-    const reconnectUrl = new URL(
-      `http://localhost:8787/callback/providers/teller?access_token=rotated-token&enrollment_id=rotated-enrollment&state=${encodeURIComponent(reconnectState)}`,
-    );
-    const reconnect = await handleTellerCallback(
-      await callbackRequest(reconnectUrl, owner.token),
-      env,
-      reconnectUrl,
-    );
-    expect(await reconnect.text()).toContain('stage: "success"');
-    expect(send).toHaveBeenCalledTimes(2);
+    const webhookSecret = "teller-webhook-test-secret";
+    const body = JSON.stringify({
+      type: "transactions.processed",
+      payload: { enrollment_id: "test-enrollment" },
+    });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const { env, send } = callbackEnv();
+    const url = new URL("http://localhost:8787/callback/providers/teller");
+    process.env.TELLER_WEBHOOK_SECRET = webhookSecret;
 
-    const rotatedProviderConnection = await db.query.providerConnection.findFirst({
-      where: { id: storedProviderConnection?.id },
-    });
-    const rotatedConnection = await db.query.institutionConnection.findFirst({
-      where: { id: storedConnection.id },
-    });
-    expect(rotatedProviderConnection?.secret).toBe("rotated-token");
-    expect(rotatedConnection?.connection_id).toBe("rotated-enrollment");
+    try {
+      const invalid = await handleCallback(
+        new Request(url, {
+          method: "POST",
+          headers: { "teller-signature": `t=${timestamp},v1=invalid` },
+          body,
+        }),
+        env,
+        url,
+      );
+      expect(invalid.status).toBe(401);
+      expect(send).not.toHaveBeenCalled();
+
+      const valid = await handleCallback(
+        new Request(url, {
+          method: "POST",
+          headers: {
+            "teller-signature": await tellerWebhookSignature(body, webhookSecret, timestamp),
+          },
+          body,
+        }),
+        env,
+        url,
+      );
+      expect(valid.status).toBe(200);
+      await expect(valid.json()).resolves.toEqual({ received: true });
+      expect(send).toHaveBeenCalledWith({
+        source: "teller",
+        eventType: "TRANSACTIONS_UPDATED",
+        payload: {
+          userId: owner.userId,
+          institutionConnectionId: savedInstitutionConnection.id,
+        },
+      });
+    } finally {
+      delete process.env.TELLER_WEBHOOK_SECRET;
+    }
   });
 
   it("prevents cross-provider state use and lets EnableBanking consume its own state once", async () => {

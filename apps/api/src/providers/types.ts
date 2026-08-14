@@ -56,6 +56,7 @@ export type ConnectResult = {
   data?: {
     redirectURI: string;
     type: "redirect" | "popup";
+    authorizationState?: string;
   };
 };
 
@@ -79,6 +80,7 @@ export type RefreshConnectionResult = {
   data?: {
     redirectURI: string;
     type: "redirect" | "popup";
+    authorizationState?: string;
   };
 };
 

@@ -46,7 +46,11 @@ export function AddLinkedAccountDialog() {
       return;
     }
 
-    const { redirectURI, type: redirectType } = await createConnection({
+    const {
+      redirectURI,
+      type: redirectType,
+      authorizationState,
+    } = await createConnection({
       providerId: provider.id.toString(),
       institutionId: institution.id.toString(),
     });
@@ -55,6 +59,7 @@ export function AddLinkedAccountDialog() {
       close();
       openProviderDialog({
         redirectUri: redirectURI,
+        authorizationState,
         operation: "connect",
         redirectType,
       });

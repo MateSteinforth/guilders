@@ -30,6 +30,7 @@ export function ProviderDialog() {
   const queryClient = useQueryClient();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const openedRef = useRef(false);
+  const tellerCompletionInFlightRef = useRef(false);
 
   const iframeSrc = useMemo(() => {
     if (!providerData) return "";
@@ -41,6 +42,7 @@ export function ProviderDialog() {
   useEffect(() => {
     if (!providerData) {
       openedRef.current = false;
+      tellerCompletionInFlightRef.current = false;
       return;
     }
 
@@ -59,38 +61,74 @@ export function ProviderDialog() {
     const isTeller =
       providerData.redirectType === "popup" && isTellerConnectUrl(providerData.redirectUri);
 
-    const handleMessageEvent = (e: MessageEvent) => {
+    const handleMessageEvent = async (e: MessageEvent) => {
       if (isTeller && e.origin === TELLER_ORIGIN) {
-        // oxlint-disable-next-line typescript/no-explicit-any: TODO
-        let data: any;
+        if (e.source !== iframeRef.current?.contentWindow) return;
+
+        let data: unknown;
         try {
           data = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
         } catch {
           return;
         }
-        if (data?.namespace !== "teller-connect") return;
+        if (!data || typeof data !== "object") return;
 
-        if (data.event === "exit") {
+        const event = data as {
+          namespace?: unknown;
+          event?: unknown;
+          data?: {
+            accessToken?: unknown;
+            enrollment?: { id?: unknown };
+          };
+        };
+        if (event.namespace !== "teller-connect") return;
+
+        if (event.event === "exit") {
           close();
           return;
         }
 
-        if (data.event === "success") {
-          const accessToken = data.data?.accessToken;
-          const enrollmentId = data.data?.enrollment?.id;
-          const callbackUrl = new URL(providerData.redirectUri).searchParams.get("callback");
+        if (event.event !== "success" || tellerCompletionInFlightRef.current) return;
 
-          if (iframeRef.current && callbackUrl && accessToken && enrollmentId) {
-            const url = new URL(callbackUrl);
-            url.searchParams.set("access_token", accessToken);
-            url.searchParams.set("enrollment_id", enrollmentId);
-            iframeRef.current.src = url.toString();
-            // Invalidate queries to refresh accounts/transactions after Teller connect
-            queryClient.invalidateQueries({ queryKey: accountsQueryKey });
-            queryClient.invalidateQueries({ queryKey: transactionsQueryKey });
-          }
+        const accessToken = event.data?.accessToken;
+        const enrollmentId = event.data?.enrollment?.id;
+        const state = providerData.authorizationState;
+        if (
+          typeof accessToken !== "string" ||
+          !accessToken ||
+          typeof enrollmentId !== "string" ||
+          !enrollmentId ||
+          !state
+        ) {
+          close();
+          toast.error("Error", { description: errorDescription });
+          return;
         }
 
+        tellerCompletionInFlightRef.current = true;
+        try {
+          const completionUrl = new URL("/api/connections/teller/complete", clientEnv.VITE_API_URL);
+          const response = await fetch(completionUrl, {
+            method: "POST",
+            credentials: "include",
+            referrerPolicy: "no-referrer",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              access_token: accessToken,
+              enrollment_id: enrollmentId,
+              state,
+            }),
+          });
+          if (!response.ok) throw new Error("Teller completion failed");
+
+          close();
+          toast.success("Success", { description: successDescription });
+          queryClient.invalidateQueries({ queryKey: accountsQueryKey });
+          queryClient.invalidateQueries({ queryKey: transactionsQueryKey });
+        } catch {
+          close();
+          toast.error("Error", { description: errorDescription });
+        }
         return;
       }
 
@@ -123,7 +161,8 @@ export function ProviderDialog() {
           .map((url) => new URL(url).origin);
 
         if (!allowedOrigins.includes(e.origin)) return;
-        const { stage } = e.data;
+        const stage =
+          e.data && typeof e.data === "object" ? (e.data as { stage?: unknown }).stage : undefined;
         if (!stage) return;
 
         close();
@@ -158,8 +197,9 @@ export function ProviderDialog() {
             ref={iframeRef}
             src={iframeSrc}
             title="Provider Connection Dialog"
-            className={`h-full w-full rounded-lg border-none`}
+            className="h-full w-full rounded-lg border-none"
             allow="clipboard-read *; clipboard-write *"
+            referrerPolicy="no-referrer"
             sandbox="allow-forms allow-scripts allow-popups allow-popups-to-escape-sandbox allow-same-origin"
           />
         ) : (

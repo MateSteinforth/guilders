@@ -153,7 +153,11 @@ export function EditAccountDialog() {
       return;
     }
 
-    const { redirectURI, type: redirectType } = await reconnectConnection({
+    const {
+      redirectURI,
+      type: redirectType,
+      authorizationState,
+    } = await reconnectConnection({
       providerId: connection.provider_id.toString(),
       institutionId: institution.id.toString(),
       accountId: account.id.toString(),
@@ -165,6 +169,7 @@ export function EditAccountDialog() {
         () =>
           openProviderDialog({
             redirectUri: redirectURI,
+            authorizationState,
             operation: "reconnect",
             redirectType,
           }),

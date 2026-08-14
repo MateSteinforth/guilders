@@ -10,17 +10,6 @@ None.
 
 ## Ready — ordered
 
-### SEC-006 — Stop transporting Teller access tokens in URLs (P0)
-
-- Outcome: Teller credentials never enter URL/history/referrer/cache/query logs.
-- Current gap: Dashboard appends `access_token` to a callback query and callback reads it.
-- Sources: provider dialog, Teller callback/connection routes, response/log policy.
-- Acceptance: Authenticated POST body to dedicated completion route; atomically consume SEC-005 state; reject token on GET; no token/state echo; `no-store` and restrictive referrer policy; wrong-user/replay tests.
-- Dependencies: SEC-005.
-- Verification: Route tests, dashboard typecheck/build, Teller sandbox QA, lint/format.
-- Documentation: Teller connection flow.
-- Review: Security and human Teller/observability smoke test.
-
 ### MM-001 — Define and test the MoneyMoney migration contract (P0)
 
 - Outcome: A versioned, checksum-protected migration bundle and explicit supported/unsupported field matrix make later imports deterministic and auditable.
@@ -154,6 +143,18 @@ None.
 - Review: Operational review.
 
 ## Human Review
+
+### SEC-006 — Stop transporting Teller access tokens in URLs (P0)
+
+- Outcome: Teller access tokens are transported only in an authenticated request body and never in connection/callback URLs or public responses.
+- Automated status: Implemented. Authorization state is returned separately from a constant callback URL; the configured dashboard Origin is required for Teller initiation and completion; the exact Teller iframe source is required; the state-bound session is atomically consumed before credential persistence; legacy GET completion fails with 405; signed webhook POST remains.
+- Sources changed: Teller provider/connection/callback flow; shared completion service; dashboard dialog and all three callers; callback security headers; route/provider/callback tests; architecture and failure records.
+- Acceptance evidence: Exact sensitive-body allowlist; generic scoped parse/validation errors; no-store/no-referrer/nosniff on canonical and trailing-slash completion plus initiation responses; token/state sentinels absent from bodies/logs; wrong user, other live session, missing/untrusted Origin, malformed/extra body, sequential/concurrent replay, duplicate provider names, exact reconnect target, callback URL, legacy GET, and signed mapped webhook cases fail or succeed as intended.
+- Dependencies: SEC-005 complete.
+- Verification: Focused SEC-006 suite 29/29; full API suite 45 suites and 121/121 tests; API typecheck passed; dashboard production build passed; root lint and format check passed; `git diff --check` passed. Dashboard standalone typecheck still has the documented pre-existing Cloudflare/router/chart/query baseline failures and produced no SEC-006-specific dashboard error.
+- Documentation: Updated the provider/browser trust boundary in `docs/ARCHITECTURE.md`; recorded layered Origin-test guidance in `FAILURES.md`.
+- Independent review: Initial medium trailing-slash header/error gap and two low review items were fixed; final re-review found no remaining automated findings.
+- Human review required: In a Teller sandbox, complete connect, reconnect, and refresh from the deployed dashboard; inspect browser Network/history/referrer data and Cloudflare request/application logs to confirm no access token appears in any URL or log; confirm the authenticated body POST succeeds and sync is queued. Do not mark Done until this smoke test passes.
 
 ### SEC-001 — Upgrade vulnerable auth and server-function dependencies (P0)
 
