@@ -27,6 +27,9 @@ export type AccountParams = {
 
 export type TransactionParams = {
   accountId: string;
+  guildersAccountId: number;
+  institutionConnectionId: number;
+  userId: string;
 };
 
 export type ProviderAccount = InsertAccount & {

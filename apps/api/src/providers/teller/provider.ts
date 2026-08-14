@@ -1,5 +1,9 @@
 import { AccountSubtypeEnum, AccountTypeEnum } from "../../db/schema/enums";
 import type { InsertTransaction } from "../../db/schema/transactions";
+import {
+  findOwnedInstitutionConnection,
+  findOwnedSyncedAccount,
+} from "../../lib/connection-ownership";
 import { createDb } from "../../lib/db";
 import { signState } from "../state";
 import type {
@@ -238,19 +242,19 @@ export class TellerProvider implements IProvider {
   async getAccounts(params: AccountParams): Promise<ProviderAccount[]> {
     const db = createDb();
 
-    const instConn = await db.query.institutionConnection.findFirst({
-      where: { id: params.connectionId },
-      with: { providerConnection: true },
+    const connectionContext = await findOwnedInstitutionConnection(db, {
+      institutionConnectionId: params.connectionId,
+      userId: params.userId,
     });
-    if (!instConn?.providerConnection?.secret)
+    if (
+      !connectionContext?.providerConnection.secret ||
+      connectionContext.provider.name !== this.name
+    ) {
       throw new Error("Connection or access token not found");
+    }
 
-    const accessToken = instConn.providerConnection.secret;
+    const accessToken = connectionContext.providerConnection.secret;
     const tellerAccounts = await client.listAccounts(accessToken);
-
-    const institution = await db.query.institution.findFirst({
-      where: { id: instConn.institution_id },
-    });
 
     const accounts: ProviderAccount[] = [];
     for (const ta of tellerAccounts) {
@@ -275,7 +279,7 @@ export class TellerProvider implements IProvider {
         currency: ta.currency,
         institution_connection_id: params.connectionId,
         provider_account_id: ta.id,
-        image: institution?.logo_url ?? null,
+        image: connectionContext.institution.logo_url,
       });
     }
 
@@ -285,21 +289,27 @@ export class TellerProvider implements IProvider {
   async getTransactions(params: TransactionParams): Promise<InsertTransaction[]> {
     const db = createDb();
 
-    const accountRecord = await db.query.account.findFirst({
-      where: { provider_account_id: params.accountId },
-      with: { institutionConnection: { with: { providerConnection: true } } },
+    const accountContext = await findOwnedSyncedAccount(db, {
+      accountId: params.guildersAccountId,
+      userId: params.userId,
     });
-    if (!accountRecord?.institutionConnection?.providerConnection?.secret) {
+    if (
+      !accountContext ||
+      accountContext.account.provider_account_id !== params.accountId ||
+      accountContext.account.institution_connection_id !== params.institutionConnectionId ||
+      accountContext.provider.name !== this.name ||
+      !accountContext.providerConnection.secret
+    ) {
       throw new Error("Account or access token not found");
     }
 
-    const accessToken = accountRecord.institutionConnection.providerConnection.secret;
+    const accessToken = accountContext.providerConnection.secret;
     const transactions = await client.listAllTransactions(accessToken, params.accountId);
 
     return transactions.map((t) => ({
-      account_id: accountRecord.id,
+      account_id: accountContext.account.id,
       amount: t.amount,
-      currency: accountRecord.currency,
+      currency: accountContext.account.currency,
       timestamp: new Date(t.date),
       description: t.description,
       provider_transaction_id: t.id,

@@ -7,7 +7,12 @@ import { getProvider } from "../providers";
 import { EnableBankingClient } from "../providers/enablebanking/client";
 import { getSnapTradeClient } from "../providers/snaptrade/client";
 import * as tellerClient from "../providers/teller/client";
-import type { ProviderName } from "../providers/types";
+import { PROVIDER_NAMES, type ProviderName } from "../providers/types";
+import {
+  ConnectionOwnershipError,
+  findOwnedInstitutionConnection,
+  findOwnedSyncedAccount,
+} from "./connection-ownership";
 import { createDb } from "./db";
 import {
   SYNCED_ACCOUNT_LOCKED_ATTRIBUTES,
@@ -19,6 +24,12 @@ export async function syncConnectionData(params: {
   userId: string;
   institutionConnectionId: number;
 }): Promise<void> {
+  const db = createDb();
+  const connectionContext = await findOwnedInstitutionConnection(db, params);
+  if (!connectionContext || connectionContext.provider.name !== params.providerName) {
+    throw new ConnectionOwnershipError();
+  }
+
   switch (params.providerName) {
     case "SnapTrade":
       await syncSnapTradeConnection(params.userId, params.institutionConnectionId);
@@ -40,31 +51,25 @@ export async function syncConnectionData(params: {
  * Sync a single account: refresh its balance and pull new transactions.
  * This is what the user triggers from the refresh button on an account page.
  */
-export async function syncAccountData(accountId: number): Promise<void> {
+export async function syncAccountData(params: {
+  accountId: number;
+  userId: string;
+}): Promise<void> {
   const db = createDb();
+  const { accountId, userId } = params;
 
-  const accountRecord = await db.query.account.findFirst({
-    where: { id: accountId },
-    with: {
-      institutionConnection: {
-        with: {
-          providerConnection: {
-            with: { provider: true },
-          },
-        },
-      },
-    },
-  });
-  if (!accountRecord?.provider_account_id || !accountRecord.institutionConnection) {
-    throw new Error("Account or connection not found");
+  const accountContext = await findOwnedSyncedAccount(db, params);
+  if (!accountContext?.account.provider_account_id) {
+    throw new ConnectionOwnershipError();
   }
 
-  const providerName = accountRecord.institutionConnection.providerConnection?.provider?.name as
-    | ProviderName
-    | undefined;
-  if (!providerName) throw new Error("Provider not found");
+  const providerName = accountContext.provider.name as ProviderName;
+  if (!PROVIDER_NAMES.includes(providerName)) {
+    throw new ConnectionOwnershipError();
+  }
 
-  const providerAccountId = accountRecord.provider_account_id;
+  const providerAccountId = accountContext.account.provider_account_id;
+  const institutionConnectionId = accountContext.institutionConnection.id;
 
   switch (providerName) {
     case "EnableBanking": {
@@ -79,12 +84,18 @@ export async function syncAccountData(accountId: number): Promise<void> {
         await db
           .update(account)
           .set({ value: balance.balance_amount.amount, updated_at: new Date() })
-          .where(eq(account.id, accountId));
+          .where(
+            and(
+              eq(account.id, accountId),
+              eq(account.user_id, userId),
+              eq(account.institution_connection_id, institutionConnectionId),
+            ),
+          );
       }
       break;
     }
     case "Teller": {
-      const secret = accountRecord.institutionConnection.providerConnection?.secret;
+      const secret = accountContext.providerConnection.secret;
       if (!secret) throw new Error("Teller access token not found");
 
       try {
@@ -94,7 +105,13 @@ export async function syncAccountData(accountId: number): Promise<void> {
           await db
             .update(account)
             .set({ value, updated_at: new Date() })
-            .where(eq(account.id, accountId));
+            .where(
+              and(
+                eq(account.id, accountId),
+                eq(account.user_id, userId),
+                eq(account.institution_connection_id, institutionConnectionId),
+              ),
+            );
         }
       } catch {
         // Balance endpoint may not be available for all Teller accounts
@@ -102,16 +119,22 @@ export async function syncAccountData(accountId: number): Promise<void> {
       break;
     }
     case "SnapTrade": {
-      const provConn = accountRecord.institutionConnection.providerConnection;
-      if (!provConn?.secret) throw new Error("SnapTrade secret not found");
+      if (!accountContext.providerConnection.secret) {
+        throw new Error("SnapTrade secret not found");
+      }
 
-      await syncSnapTradeConnection(provConn.user_id, accountRecord.institution_connection_id!);
+      await syncSnapTradeConnection(userId, institutionConnectionId);
       return;
     }
   }
 
   const provider = getProvider(providerName);
-  const providerTxns = await provider.getTransactions({ accountId: providerAccountId });
+  const providerTxns = await provider.getTransactions({
+    accountId: providerAccountId,
+    guildersAccountId: accountId,
+    institutionConnectionId,
+    userId,
+  });
 
   if (!providerTxns.length) return;
 
@@ -131,7 +154,12 @@ export async function syncAccountData(accountId: number): Promise<void> {
       newTxns.map((t) => {
         let currency = t.currency;
         if (currency === "RUR") currency = "RUB";
-        return { ...t, currency, locked_attributes: SYNCED_TRANSACTION_LOCKED_ATTRIBUTES };
+        return {
+          ...t,
+          account_id: accountId,
+          currency,
+          locked_attributes: SYNCED_TRANSACTION_LOCKED_ATTRIBUTES,
+        };
       }),
     );
   }
@@ -140,7 +168,6 @@ export async function syncAccountData(accountId: number): Promise<void> {
     newTransactions: newTxns.length,
   });
 }
-
 /**
  * Sync accounts and transactions for pull-based providers (EnableBanking, Teller).
  * Fetches accounts via the provider, upserts them, then syncs transactions per account.
@@ -166,7 +193,12 @@ async function syncPullBasedConnection(
   const existingAccounts = await db
     .select({ id: account.id, provider_account_id: account.provider_account_id })
     .from(account)
-    .where(eq(account.institution_connection_id, institutionConnectionId));
+    .where(
+      and(
+        eq(account.institution_connection_id, institutionConnectionId),
+        eq(account.user_id, userId),
+      ),
+    );
 
   const existingByProviderId = new Map(
     existingAccounts
@@ -186,11 +218,23 @@ async function syncPullBasedConnection(
       await db
         .update(account)
         .set({ value: providerAcc.value, currency, updated_at: new Date() })
-        .where(eq(account.id, existingId));
+        .where(
+          and(
+            eq(account.id, existingId),
+            eq(account.user_id, userId),
+            eq(account.institution_connection_id, institutionConnectionId),
+          ),
+        );
     } else {
       const [inserted] = await db
         .insert(account)
-        .values({ ...providerAcc, currency, locked_attributes: SYNCED_ACCOUNT_LOCKED_ATTRIBUTES })
+        .values({
+          ...providerAcc,
+          currency,
+          institution_connection_id: institutionConnectionId,
+          locked_attributes: SYNCED_ACCOUNT_LOCKED_ATTRIBUTES,
+          user_id: userId,
+        })
         .returning({ id: account.id });
       if (inserted) {
         existingByProviderId.set(providerAcc.provider_account_id, inserted.id);
@@ -203,6 +247,9 @@ async function syncPullBasedConnection(
     try {
       const providerTxns = await provider.getTransactions({
         accountId: providerAcc.provider_account_id,
+        guildersAccountId: accountId,
+        institutionConnectionId,
+        userId,
       });
 
       if (!providerTxns.length) continue;
@@ -227,6 +274,7 @@ async function syncPullBasedConnection(
             if (txnCurrency === "RUR") txnCurrency = "RUB";
             return {
               ...t,
+              account_id: accountId,
               currency: txnCurrency,
               locked_attributes: SYNCED_TRANSACTION_LOCKED_ATTRIBUTES,
             };
@@ -259,19 +307,15 @@ async function syncSnapTradeConnection(
 ): Promise<void> {
   const db = createDb();
 
-  const instConn = await db.query.institutionConnection.findFirst({
-    where: { id: institutionConnectionId },
-    with: {
-      providerConnection: true,
-      institution: true,
-      accounts: true,
-    },
+  const connectionContext = await findOwnedInstitutionConnection(db, {
+    institutionConnectionId,
+    userId,
   });
-  if (!instConn?.providerConnection?.secret) {
-    throw new Error("SnapTrade provider connection secret not found");
-  }
-  if (!instConn.institution) {
-    throw new Error("SnapTrade institution not found");
+  if (
+    !connectionContext?.providerConnection.secret ||
+    connectionContext.provider.name !== "SnapTrade"
+  ) {
+    throw new ConnectionOwnershipError();
   }
 
   const client = getSnapTradeClient();
@@ -279,7 +323,11 @@ async function syncSnapTradeConnection(
     throw new Error("SnapTrade is not configured.");
   }
 
-  const snapTradeAccounts = instConn.accounts.filter((a) => a.provider_account_id && !a.parent);
+  const snapTradeAccounts = (
+    await db.query.account.findMany({
+      where: { institution_connection_id: institutionConnectionId, user_id: userId },
+    })
+  ).filter((accountRecord) => accountRecord.provider_account_id && !accountRecord.parent);
   if (!snapTradeAccounts.length) {
     console.log("[SnapTrade sync] no accounts to sync", { userId, institutionConnectionId });
     return;
@@ -291,7 +339,7 @@ async function syncSnapTradeConnection(
     try {
       const response = await client.accountInformation.getUserHoldings({
         userId,
-        userSecret: instConn.providerConnection.secret,
+        userSecret: connectionContext.providerConnection.secret,
         accountId: existingAccount.provider_account_id,
       });
 
@@ -312,19 +360,24 @@ async function syncSnapTradeConnection(
         .set({
           type: AccountTypeEnum.asset,
           subtype: AccountSubtypeEnum.brokerage,
-          user_id: userId,
           name: parentName,
           value: totalValue.toString(),
           currency: totalCurrency,
           cost: totalCost.toString(),
           institution_connection_id: institutionConnectionId,
           provider_account_id: snapAccount.id,
-          image: instConn.institution.logo_url,
+          image: connectionContext.institution.logo_url,
           locked_attributes: SYNCED_ACCOUNT_LOCKED_ATTRIBUTES,
           parent: null,
           updated_at: new Date(),
         })
-        .where(eq(account.id, existingAccount.id));
+        .where(
+          and(
+            eq(account.id, existingAccount.id),
+            eq(account.user_id, userId),
+            eq(account.institution_connection_id, institutionConnectionId),
+          ),
+        );
 
       await db
         .delete(account)
@@ -350,7 +403,7 @@ async function syncSnapTradeConnection(
         currency: totalCurrency,
         ticker: null,
         institution_connection_id: institutionConnectionId,
-        image: instConn.institution.logo_url,
+        image: connectionContext.institution.logo_url,
         provider_account_id: null,
         locked_attributes: SYNCED_ACCOUNT_LOCKED_ATTRIBUTES,
       });
@@ -383,7 +436,13 @@ async function syncSnapTradeConnection(
       await db
         .update(account)
         .set({ value: parentValue.toString(), updated_at: new Date() })
-        .where(eq(account.id, existingAccount.id));
+        .where(
+          and(
+            eq(account.id, existingAccount.id),
+            eq(account.user_id, userId),
+            eq(account.institution_connection_id, institutionConnectionId),
+          ),
+        );
     } catch (error) {
       console.error(
         "[SnapTrade sync] Failed to sync holdings for account:",

@@ -4,6 +4,11 @@ import { Elysia, status, t } from "elysia";
 import { institutionConnection } from "../../db/schema/institution-connections";
 import { providerConnection } from "../../db/schema/provider-connections";
 import { cleanupInstitutionConnectionDocuments } from "../../lib/cleanup-documents";
+import {
+  ConnectionOwnershipError,
+  findOwnedInstitutionConnection,
+  findOwnedSyncedAccount,
+} from "../../lib/connection-ownership";
 import { syncAccountData } from "../../lib/sync-connection-data";
 import { authPlugin } from "../../middleware/auth";
 import { getProvider } from "../../providers";
@@ -43,7 +48,7 @@ export const connectionsRoutes = new Elysia({
       if (!providerRecord) return status(404, { error: "Provider not found" });
 
       const institutionRecord = await db.query.institution.findFirst({
-        where: { id: institutionId },
+        where: { id: institutionId, provider_id: providerId },
       });
       if (!institutionRecord) return status(404, { error: "Institution not found" });
 
@@ -106,27 +111,22 @@ export const connectionsRoutes = new Elysia({
       if (!providerRecord) return status(404, { error: "Provider not found" });
 
       const institutionRecord = await db.query.institution.findFirst({
-        where: { id: institutionId },
+        where: { id: institutionId, provider_id: providerId },
       });
       if (!institutionRecord) return status(404, { error: "Institution not found" });
 
-      const accountRecord = await db.query.account.findFirst({
-        where: {
-          id: accountId,
-          user_id: user.id,
-        },
+      const accountContext = await findOwnedSyncedAccount(db, {
+        accountId,
+        userId: user.id,
       });
-      if (!accountRecord?.institution_connection_id) {
+      if (
+        !accountContext?.institutionConnection.connection_id ||
+        accountContext.provider.id !== providerId ||
+        accountContext.institution.id !== institutionId
+      ) {
         return status(404, {
           error: "No existing connection found for account",
         });
-      }
-
-      const existingConnection = await db.query.institutionConnection.findFirst({
-        where: { id: accountRecord.institution_connection_id },
-      });
-      if (!existingConnection?.connection_id) {
-        return status(404, { error: "No existing connection found" });
       }
 
       try {
@@ -134,7 +134,7 @@ export const connectionsRoutes = new Elysia({
         const result = await provider.reconnect({
           userId: user.id,
           institutionId: institutionRecord.id,
-          connectionId: existingConnection.connection_id,
+          connectionId: accountContext.institutionConnection.connection_id,
         });
 
         if (!result.success || !result.data?.redirectURI) {
@@ -179,29 +179,20 @@ export const connectionsRoutes = new Elysia({
       });
       if (!providerRecord) return status(404, { error: "Provider not found" });
 
-      const providerConn = await db.query.providerConnection.findFirst({
-        where: {
-          provider_id: providerId,
-          user_id: user.id,
-        },
+      const connectionContext = await findOwnedInstitutionConnection(db, {
+        institutionConnectionId,
+        providerId,
+        userId: user.id,
       });
-      if (!providerConn) {
-        return status(404, { error: "No existing provider connection found" });
-      }
-
-      const connectionRecord = await db.query.institutionConnection.findFirst({
-        where: {
-          id: institutionConnectionId,
-          provider_connection_id: providerConn.id,
-        },
-      });
-      if (!connectionRecord?.connection_id) {
+      if (!connectionContext?.institutionConnection.connection_id) {
         return status(404, { error: "Institution connection not found" });
       }
 
       try {
         const provider = getProvider(providerRecord.name as ProviderName);
-        const result = await provider.refreshConnection(connectionRecord.connection_id);
+        const result = await provider.refreshConnection(
+          connectionContext.institutionConnection.connection_id,
+        );
         if (!result.success) {
           return status(500, {
             error: result.error || "Failed to refresh connection",
@@ -385,9 +376,12 @@ export const connectionsRoutes = new Elysia({
       }
 
       try {
-        await syncAccountData(accountId);
+        await syncAccountData({ accountId, userId: user.id });
         return { success: true };
       } catch (error) {
+        if (error instanceof ConnectionOwnershipError) {
+          return status(404, { error: "Synced account not found" });
+        }
         return status(500, {
           error: error instanceof Error ? error.message : "Failed to sync account data",
         });

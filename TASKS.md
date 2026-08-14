@@ -10,17 +10,6 @@ None.
 
 ## Ready — ordered
 
-### SEC-003 — Enforce connection ownership through sync and reconnect (P0)
-
-- Outcome: User-triggered paths cannot load/invoke another user's institution or provider credentials, including through malformed legacy rows.
-- Current gap: Reconnect loads institution connections by ID without proving the full user relationship; `syncAccountData` loads an account/provider credential chain using account ID alone.
-- Sources: connection routes, `apps/api/src/lib/sync-connection-data.ts`, account/institution/provider-connection schemas and migrations.
-- Acceptance: Prove account → institution connection → provider connection ownership and requested provider/institution consistency; cross-user/mismatch tests fail before provider calls; add a DB invariant or record a narrowly justified staged decision; audit inconsistent rows before constraint rollout.
-- Dependencies: SEC-002.
-- Verification: Focused connection/sync tests, migration review if changed, API typecheck/test, root lint/format.
-- Documentation: Persistence ownership boundary.
-- Review: Independent security and DB-migration review.
-
 ### SEC-004 — Remove provider credentials from API responses (P0)
 
 - Outcome: Provider credentials never cross the backend/browser boundary through responses or generated API types.
@@ -75,6 +64,17 @@ None.
 - Verification: `docker compose config`, local connection, external-interface rejection.
 - Documentation: README/self-hosting.
 - Review: Human developer-compatibility review.
+
+### SEC-017 — Enforce connection ownership and provider consistency in PostgreSQL (P1)
+
+- Outcome: PostgreSQL rejects cross-user account-to-connection links and institution/provider mismatches even if an application writer is defective.
+- Current gap: Ownership and provider consistency are normalized across `account`, `institution_connection`, `provider_connection`, and `institution`; ordinary foreign keys cannot enforce the transitive relationships without a deliberate schema design.
+- Sources: Connection/account/provider/institution schemas, production migration workflow, `apps/api/src/lib/connection-ownership.ts`, generated migrations.
+- Acceptance: Select the smallest maintainable composite-key or constraint design; add a read-only preflight query that reports every inconsistent row and blocks rollout when any exist; backfill safely; add authored schema constraints and generated migration; prove invalid inserts/updates fail while valid callbacks, sync, deletion, and cascades still work.
+- Dependencies: SEC-003 application enforcement must be deployed first; production data audit and rollback plan required before migration.
+- Verification: Preflight query fixtures, migration SQL/snapshot review, PGlite constraint tests, full API checks, staged-production audit procedure.
+- Documentation: Persistence keys, invariant, rollout, and rollback procedure.
+- Review: Independent security and DB-migration review; human production rollout approval.
 
 ### SEC-008 — Close mixed-credential rate-limit bypass (P1)
 
@@ -373,6 +373,16 @@ Detailed proposed behavior for all `MM-*` work is preserved in `docs/MONEYMONEY_
 - Review: Human product, legal/privacy, and security approval.
 
 ## Done
+
+### SEC-003 — Enforce connection ownership through sync and reconnect (P0)
+
+- Outcome: Connection create/reconnect/refresh and shared sync paths resolve an exact owned account → institution connection → provider connection chain before provider or network calls, including with malformed legacy rows and duplicate upstream account IDs.
+- Sources changed: Shared connection-ownership resolver; connection routes; pull/SnapTrade sync; Teller/EnableBanking transaction adapters and provider contracts; adversarial route/provider tests; architecture and task records.
+- Acceptance evidence: Cross-user, provider-mismatch, institution-mismatch, and malformed provider/institution chains fail closed before provider calls; valid reconnect/refresh receives only the validated upstream connection; account/transaction inserts and updates force or filter the authenticated user, local account, and institution connection; duplicate provider account IDs under two users resolve only the exact local row and owner credential.
+- Dependencies: SEC-002. PostgreSQL cannot express the transitive invariant with the current normalized keys; the justified staged constraint design, preflight inconsistent-row audit, backfill, and rollout review are `SEC-017`.
+- Verification: Focused connection/provider suites 13/13; full API suite 16 files and 95/95 tests; API typecheck passed; root format check and lint passed; `git diff --check` passed.
+- Documentation: Updated implemented persistence/ownership boundary and known DB seam in `docs/ARCHITECTURE.md`; updated repeated runner lesson in `FAILURES.md`.
+- Review: Independent security/DB-design review completed after the initial medium test-coverage finding was fixed; final re-review found no remaining findings. No migration or production audit is claimed in this task.
 
 ### SEC-002 — Make provider-managed account linkage server-only (P0)
 

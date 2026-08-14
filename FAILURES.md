@@ -31,12 +31,12 @@ Record reusable lessons from mistakes, regressions, environment problems, mislea
 ### F-002 — Repository edit helper cannot start in this runner
 
 - Date: 2026-08-14
-- Context: Creating persistent control-plane files.
+- Context: Creating persistent control-plane files and implementing SEC-002/SEC-003.
 - Symptom: Direct and shell-invoked `apply_patch` failed before reading a target because `bwrap` could not create a namespace.
 - Cause: The runner disables the unprivileged namespace required by the edit helper.
 - Correction: Confirmed status remained unchanged, used controlled exact-content writes, and required formatter plus full diff inspection.
 - Prevention: Try one small edit first; if the same namespace error recurs, record the fallback and validate every write with formatter, `git diff --check`, and direct inspection.
-- Evidence: `bwrap: No permissions to create a new namespace` occurred twice.
+- Evidence: `bwrap: No permissions to create a new namespace` recurred when the SEC-003 patch helper attempted to read an in-worktree source file.
 - Status: Mitigated
 
 ### F-003 — Active worktree vanished during verification

@@ -1,6 +1,6 @@
 # Guilders Architecture
 
-This describes implemented behavior evidenced at commit `bf9b18a` (2026-03-10). Proposed fixes and unresolved choices live in `TASKS.md`.
+This describes behavior evidenced by the current source, configuration, migrations, and tests. Proposed fixes and unresolved choices live in `TASKS.md`.
 
 ## System shape
 
@@ -50,7 +50,8 @@ user --> provider_connection --> institution_connection --> account --> transact
 
 - Accounts belong directly to users and may link to an institution connection. A composite foreign key keeps an account parent within the same user.
 - Transactions and balance snapshots belong to accounts. Categories and merchants are user-owned transaction metadata.
-- Conversations, document metadata, webhook registrations, auth/OAuth state, provider connections, and institution connections are user-scoped.
+- Conversations, document metadata, webhook registrations, auth/OAuth state, and provider connections are directly user-scoped. Institution-connection ownership is derived through its provider connection.
+- Connection create/reconnect/refresh and sync resolve an exact owned chain before provider calls. The shared resolver requires account ownership, provider-connection ownership, and agreement between the institution and provider; provider transaction fetches are also bound to the exact local account, user, and institution connection.
 - Document blobs live in the per-user `USER_BUCKET` R2 binding.
 - Currency, rate, country, provider, and institution tables are shared reference data.
 
@@ -99,6 +100,7 @@ API deploy runs migrations before Worker deploy. Dashboard, docs, and website de
 
 - `SEC-*` in `TASKS.md` tracks vulnerable dependencies, connection ownership/credential exposure, replayable provider state, permissive CORS/scope behavior, rate-limit bypass, SSRF, document hardening, and AI mutation policy.
 - Provider secrets are plaintext `varchar` despite documentation calling them encrypted.
+- Database foreign keys do not yet enforce that an account owner matches the linked provider-connection owner or that an institution connection's institution and provider connection share a provider. Application queries fail closed on either mismatch; `SEC-017` stages a preflight data audit and composite database constraint design before rollout.
 - User webhooks deliver directly under `waitUntil`, not the retrying provider-event queue.
 - Self-hosting automation provisions PostgreSQL only, not the full stack.
 - Documentation has stale providers, endpoints, variables, fields, and commands.

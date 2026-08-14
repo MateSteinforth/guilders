@@ -1,5 +1,9 @@
 import { AccountSubtypeEnum, AccountTypeEnum } from "../../db/schema/enums";
 import type { InsertTransaction } from "../../db/schema/transactions";
+import {
+  findOwnedInstitutionConnection,
+  findOwnedSyncedAccount,
+} from "../../lib/connection-ownership";
 import { createDb } from "../../lib/db";
 import { signState } from "../state";
 import type {
@@ -276,17 +280,19 @@ export class EnableBankingProvider implements IProvider {
     const client = this.createClient(config);
     const db = createDb();
 
-    const instConn = await db.query.institutionConnection.findFirst({
-      where: { id: params.connectionId },
+    const connectionContext = await findOwnedInstitutionConnection(db, {
+      institutionConnectionId: params.connectionId,
+      userId: params.userId,
     });
-    if (!instConn?.connection_id) throw new Error("Connection not found");
+    if (
+      !connectionContext?.institutionConnection.connection_id ||
+      connectionContext.provider.name !== this.name
+    ) {
+      throw new Error("Connection not found");
+    }
 
-    const session = await client.getSession(instConn.connection_id);
+    const session = await client.getSession(connectionContext.institutionConnection.connection_id);
     if (!session?.accounts?.length) throw new Error("No accounts in session");
-
-    const institution = await db.query.institution.findFirst({
-      where: { id: instConn.institution_id },
-    });
 
     const accounts: ProviderAccount[] = [];
     for (const accountUid of session.accounts) {
@@ -306,7 +312,7 @@ export class EnableBankingProvider implements IProvider {
         currency: details.currency,
         institution_connection_id: params.connectionId,
         provider_account_id: accountUid,
-        image: institution?.logo_url ?? null,
+        image: connectionContext.institution.logo_url,
       });
     }
 
@@ -319,10 +325,18 @@ export class EnableBankingProvider implements IProvider {
     const client = this.createClient(config);
     const db = createDb();
 
-    const accountRecord = await db.query.account.findFirst({
-      where: { provider_account_id: params.accountId },
+    const accountContext = await findOwnedSyncedAccount(db, {
+      accountId: params.guildersAccountId,
+      userId: params.userId,
     });
-    if (!accountRecord) throw new Error("Account not found");
+    if (
+      !accountContext ||
+      accountContext.account.provider_account_id !== params.accountId ||
+      accountContext.account.institution_connection_id !== params.institutionConnectionId ||
+      accountContext.provider.name !== this.name
+    ) {
+      throw new Error("Account not found");
+    }
 
     const transactions = await client.getAccountTransactions({
       accountId: params.accountId,
@@ -330,7 +344,7 @@ export class EnableBankingProvider implements IProvider {
     });
 
     return transactions.map((t) => ({
-      account_id: accountRecord.id,
+      account_id: accountContext.account.id,
       amount: String(
         Number(t.transaction_amount.amount) * (t.credit_debit_indicator === "DBIT" ? -1 : 1),
       ),
