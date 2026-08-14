@@ -1,0 +1,109 @@
+# Guilders Architecture
+
+This describes implemented behavior evidenced at commit `bf9b18a` (2026-03-10). Proposed fixes and unresolved choices live in `TASKS.md`.
+
+## System shape
+
+Guilders is a Bun 1.3.9 workspace with five apps and two shared packages:
+
+- `apps/api`: Elysia 1.4 on Cloudflare Workers; also scheduled jobs, queue consumption, provider callbacks, MCP dispatch, and a chat-rate-limit Durable Object.
+- `apps/dashboard`: TanStack Start/Router, Vite, React 19, React Query, and Zustand on a Cloudflare Worker. It is not Next.js.
+- `apps/docs`: Fumadocs on Next.js 16, statically exported; authored MDX plus OpenAPI fetched at build time.
+- `apps/website`: Astro static marketing site.
+- `apps/mobile`: Expo Router/React Native preview client, without deployment workflow or tests.
+- `packages/transactional`: React Email templates used by API auth mail hooks.
+- `packages/tsconfig`: shared TypeScript presets.
+
+## Request and data flow
+
+```text
+Dashboard / Mobile / API clients
+          |
+          v
+Cloudflare Worker entry
+  |-- /callback/* --> provider callbacks
+  |-- /mcp --------> OAuth-authenticated MCP server/tools
+  `-- other --------> Elysia app (/api, auth, OpenAPI)
+                           |
+              Better Auth + ownership checks
+                           |
+                  Drizzle / PostgreSQL
+
+Provider callbacks/cron --> Cloudflare Queue --> sync/cleanup --> PostgreSQL
+Document routes ---------------------------------------------> per-user R2
+User webhooks -- waitUntil + HMAC ----------------------------> HTTPS targets
+Chat --> Cloudflare AI Gateway --> model; tools --> user-scoped services
+```
+
+The dashboard uses a typed, credentialed Eden client; a protected-route server function forwards session cookies to the API. Mobile stores Better Auth cookies in Expo SecureStore and forwards them through its API wrapper.
+
+## Persistence and ownership
+
+PostgreSQL is authoritative for financial/application records. Authored Drizzle schemas are in `apps/api/src/db/schema/`; generated migrations are in `apps/api/drizzle/`. Tests migrate in-memory PGlite under `USE_PGLITE=1`; production uses `node-postgres`.
+
+```text
+provider --> institution
+user --> provider_connection --> institution_connection --> account --> transaction
+                                  |                      `--> balance_snapshot
+                                  `--> institution
+```
+
+- Accounts belong directly to users and may link to an institution connection. A composite foreign key keeps an account parent within the same user.
+- Transactions and balance snapshots belong to accounts. Categories and merchants are user-owned transaction metadata.
+- Conversations, document metadata, webhook registrations, auth/OAuth state, provider connections, and institution connections are user-scoped.
+- Document blobs live in the per-user `USER_BUCKET` R2 binding.
+- Currency, rate, country, provider, and institution tables are shared reference data.
+
+Application authorization must enforce ownership where foreign keys cannot express it.
+
+## Subsystems and dependencies
+
+### Authentication
+
+Better Auth provides email/password, bearer/session, API keys, JWT, 2FA, passkeys, Expo, an OAuth provider for MCP, and optional Stripe. Resend handles auth mail. User creation seeds categories; deletion queues provider/file cleanup. Most feature routes use shared auth middleware plus ownership predicates. Auth, well-known metadata, OAuth pages, and OpenAPI include intentionally public surfaces.
+
+### Financial data and providers
+
+Implemented adapters are EnableBanking, SnapTrade, and Teller. EnableBanking/Teller are pull-based; SnapTrade is holdings/webhook oriented. Callbacks dispatch before Elysia. Provider events and cleanup use `guilders-webhook-events` with batching, retries, and a DLQ.
+
+Schedules run hourly rate sync via Frankfurter, daily institution sync, six-hour connection sync, and daily balance snapshots.
+
+### AI and MCP
+
+Chat persists conversations and streams through Cloudflare AI Gateway. Shared MCP definitions are adapted into AI SDK tools; currently a client-supplied `readOnly` choice controls mutation-tool inclusion. A Durable Object enforces weekly chat limits.
+
+`/mcp` uses Better Auth OAuth tokens. Tools cover accounts, transactions, categories, merchants, documents, institutions, rates, and balance history, including scoped mutations.
+
+### Billing, mail, storage
+
+Stripe is optional through Better Auth; Resend sends transactional mail; R2 stores blobs; Workers, Queues, and Durable Objects provide runtime infrastructure.
+
+## Invariants
+
+- Constrain every user-scoped operation to its authenticated owner, directly or through an aggregate.
+- Provider identifiers, connection links, sync locks, and credentials are server-managed.
+- Treat callbacks, webhooks, uploads, descriptions, documents, and AI arguments as untrusted.
+- Never place secrets in DTOs, URLs, logs, exports, or client state.
+- MCP/AI writes require explicit authorization and fail closed when absent/unknown.
+- Synced records may lock provider-controlled fields; public manual-account DTOs are exact allowlists.
+- Currency conversion and liability sign are explicit in aggregate calculations.
+- Keep authored schemas and generated migrations synchronized.
+
+## CI and deployment
+
+PR CI runs root lint/format, API tests, selected typechecks, and dashboard/docs/website/transactional builds. Dashboard/mobile typechecks are omitted; mobile has no build/test; sensitive API areas have limited coverage.
+
+API deploy runs migrations before Worker deploy. Dashboard, docs, and website deploy independently by path filter; docs may redeploy after API deploy to refresh OpenAPI. No workflow deploys mobile. Root-manifest-only changes may miss affected deploys.
+
+## Known seams and limitations
+
+- `SEC-*` in `TASKS.md` tracks vulnerable dependencies, connection ownership/credential exposure, replayable provider state, permissive CORS/scope behavior, rate-limit bypass, SSRF, document hardening, and AI mutation policy.
+- Provider secrets are plaintext `varchar` despite documentation calling them encrypted.
+- User webhooks deliver directly under `waitUntil`, not the retrying provider-event queue.
+- Self-hosting automation provisions PostgreSQL only, not the full stack.
+- Documentation has stale providers, endpoints, variables, fields, and commands.
+- API tests cover core routes/basic MCP; provider callbacks/connections, queues, cron, chat, billing, and webhooks have gaps. Other apps have no tests.
+- Mobile is provisional, absent from CI/deploy, and has a likely dead misspelled `app.configg.ts` beside `app.json`.
+- MoneyMoney migration is proposed, not implemented; its domain roadmap is `docs/MONEYMONEY_MIGRATION.md` and authoritative status is in `TASKS.md`.
+
+Proposed remedies, dependencies, verification, and human review are maintained only in `TASKS.md`.

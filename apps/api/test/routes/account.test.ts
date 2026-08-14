@@ -29,13 +29,50 @@ describe("Account routes", () => {
     expect(body).toHaveLength(0);
   });
 
+  it.each([
+    ["institution_connection_id", 1],
+    ["provider_account_id", "attacker-controlled-provider-id"],
+    ["type", "liability"],
+  ])("POST /api/account rejects server-managed field %s", async (field, value) => {
+    const res = await authedFetch("/api/account", token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Rejected linked account",
+        subtype: "depository",
+        value: "5000",
+        currency: "EUR",
+        [field]: value,
+      }),
+    });
+
+    expect(res.status).toBe(422);
+
+    const listRes = await authedFetch("/api/account", token);
+    const accounts = await listRes.json();
+    expect(accounts).toHaveLength(0);
+  });
+
+  it("POST /api/account rejects a null body", async () => {
+    const res = await authedFetch("/api/account", token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "null",
+    });
+
+    expect(res.status).toBe(422);
+
+    const listRes = await authedFetch("/api/account", token);
+    const accounts = await listRes.json();
+    expect(accounts).toHaveLength(0);
+  });
+
   it("POST /api/account creates a new account", async () => {
     const res = await authedFetch("/api/account", token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: "Test Savings",
-        type: "asset",
         subtype: "depository",
         value: "5000",
         currency: "EUR",
@@ -72,13 +109,42 @@ describe("Account routes", () => {
     expect(body.children).toHaveLength(0);
   });
 
+  it.each([
+    ["institution_connection_id", 1],
+    ["provider_account_id", "attacker-controlled-provider-id"],
+    ["type", "liability"],
+  ])("PUT /api/account/:id rejects server-managed field %s", async (field, value) => {
+    const res = await authedFetch(`/api/account/${createdAccountId}`, token, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [field]: value }),
+    });
+
+    expect(res.status).toBe(422);
+
+    const getRes = await authedFetch(`/api/account/${createdAccountId}`, token);
+    const body = (await getRes.json()) as { account: Record<string, unknown> };
+    expect(body.account.institution_connection_id).toBeNull();
+    expect(body.account.provider_account_id).toBeNull();
+    expect(body.account.type).toBe("asset");
+  });
+
+  it("PUT /api/account/:id rejects a null body", async () => {
+    const res = await authedFetch(`/api/account/${createdAccountId}`, token, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: "null",
+    });
+
+    expect(res.status).toBe(422);
+  });
+
   it("PUT /api/account/:id updates the account", async () => {
     const res = await authedFetch(`/api/account/${createdAccountId}`, token, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: "Updated Savings",
-        type: "asset",
         subtype: "depository",
         value: "7500",
         currency: "EUR",
@@ -120,7 +186,6 @@ describe("Account routes", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: "Credit Card",
-        type: "liability",
         subtype: "creditcard",
         value: "1000",
         currency: "EUR",

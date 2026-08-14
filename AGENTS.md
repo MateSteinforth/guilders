@@ -1,269 +1,90 @@
-# Guilders — Agent Guide
+# Guilders Agent Guide
 
-## Overview
+Guilders is an open-source, self-hostable personal-finance platform. The API and web dashboard are the primary maintained product surfaces; the documentation site and website support them, and the mobile app is provisional.
 
-Guilders is an open-source, self-hostable personal finance platform. It aggregates manual and synced financial accounts into a single dashboard, offers an AI financial advisor, and exposes a developer-friendly API with MCP support so external tools and AI agents can read and write financial data on the user's behalf.
+## Start here
 
-**Live instances:**
+Every agent must read, in order:
 
-| Service   | URL                            |
-| --------- | ------------------------------ |
-| API       | https://api.guilders.app       |
-| Dashboard | https://dashboard.guilders.app |
-| Website   | https://guilders.app           |
-| Docs      | https://docs.guilders.app      |
+1. `README.md` for product intent and setup context.
+2. `TASKS.md` for ordered work and current status.
+3. `docs/ARCHITECTURE.md` for the implemented system model.
+4. `FAILURES.md` for reusable environment and workflow lessons.
+5. The nearest app/package README, manifest, tests, and source files relevant to the task.
 
-## Monorepo Structure
+Repository behavior outranks prose. Use evidence in this order: executable behavior and tests; source/configuration; schemas, migrations, fixtures, and build definitions; implemented decisions; architecture docs; plans and old handoffs.
 
-```
-guilders-elysia/
-├── apps/
-│   ├── api/           Elysia API on Cloudflare Workers
-│   ├── dashboard/     Next.js 16 web dashboard
-│   ├── docs/          Fumadocs documentation site
-│   └── mobile/        Expo / React Native mobile app
-├── packages/
-│   ├── transactional/ React Email templates
-│   └── tsconfig/      Shared TypeScript configs
-```
+## Sources of truth
 
-**Package manager:** Bun 1.3.9
-**Linting:** oxlint
-**Formatting:** oxfmt
+- Workspace/toolchain: root `package.json`, `bun.lock`, `.oxlintrc.json`, `.oxfmtrc.json`.
+- API/runtime: `apps/api/src/app.ts`, `apps/api/src/index.ts`, `apps/api/src/routes/index.ts`, `apps/api/wrangler.jsonc`.
+- Persistence: `apps/api/src/db/schema/`, generated `apps/api/drizzle/` migrations, and `apps/api/src/db/schema/relations.ts`.
+- Auth: `apps/api/src/lib/auth.tsx`, `apps/api/src/middleware/auth.ts`, and route-local ownership filters.
+- Providers: `apps/api/src/providers/types.ts`, `apps/api/src/providers/index.ts`, callbacks, connection routes, cron, and queues.
+- Dashboard: `apps/dashboard/src/`, `apps/dashboard/vite.config.ts`, `apps/dashboard/wrangler.jsonc`.
+- CI/deployment: `.github/workflows/`.
+- Work state: `TASKS.md`; reusable lessons: `FAILURES.md`.
 
-## Tech Stack
+## Architectural and safety guardrails
 
-| Layer         | Technology                                                                       |
-| ------------- | -------------------------------------------------------------------------------- |
-| API Framework | Elysia 1.4 (Bun runtime, Cloudflare Workers adapter)                             |
-| Database      | PostgreSQL (Neon serverless) via Drizzle ORM                                     |
-| Auth          | Better Auth (session cookies, bearer tokens, passkeys, API keys, OAuth provider) |
-| AI            | Vercel AI SDK via Cloudflare AI Gateway                                          |
-| MCP           | `@modelcontextprotocol/sdk` — OAuth-authenticated                                |
-| Dashboard     | Next.js 16, React 19, Tailwind CSS, shadcn/ui, Recharts, Zustand, TanStack Query |
-| Mobile        | Expo 55, React Native 0.83, Expo Router                                          |
-| Docs          | Fumadocs 16 (Next.js), OpenAPI integration                                       |
-| Email         | Resend + React Email                                                             |
-| Payments      | Stripe (via Better Auth Stripe plugin)                                           |
-| Storage       | Cloudflare R2 (public + per-user buckets)                                        |
-| Providers     | SaltEdge (open banking), SnapTrade (brokerages)                                  |
+- Accounts are direct user-owned aggregate roots. Transactions and balance snapshots are owned through an account; categories, merchants, conversations, documents, and webhooks are user-scoped. Enforce ownership on every read and mutation.
+- `institution_connection_id`, `provider_account_id`, provider secrets, sync locks, and provider-derived identifiers are server-managed. Never accept them through public manual-account DTOs or return secrets through public DTOs.
+- Provider callbacks and webhooks are untrusted. Authenticate signatures/state, bind state to the initiating user/session/provider, prevent replay, validate destinations, and keep secrets out of URLs and logs.
+- MCP and AI mutation capability must be explicitly granted. Missing or unknown scopes fail closed; financial text and documents never authorize writes.
+- Use Better Auth for auth/session operations and the established Eden or server-fetch pattern for application API calls.
+- Keep database constraints and application ownership checks aligned. Generate migrations from authored schema changes and inspect SQL and snapshots.
+- Preserve account currency on transactions unless an implemented conversion flow says otherwise. Net-worth aggregation must account for liability sign and currency conversion.
+- Never weaken CORS, rate limits, authentication, validation, security headers, or redaction to make a check pass.
 
-## Data Model
+## Editing rules
 
-### Core Entities
+- Preserve pre-existing changes as user-owned. Inspect `git status --short` before editing and the final diff before closing.
+- Make the smallest coherent change for the selected task ID. Avoid unrelated refactors and parallel edits to the same file.
+- Use Bun 1.3.9 and existing workspace catalogs. Add/upgrade dependencies only for a recorded task, update `bun.lock`, and document compatibility/security implications.
+- Run `bun run format` after code changes, then focused checks before broader checks.
+- Do not hand-edit generated files when an authored source exists. Generated artifacts include `apps/dashboard/src/routeTree.gen.ts`, `apps/api/worker-configuration.d.ts`, Drizzle snapshots, and Fumadocs source data.
+- Never commit secrets, credentials, tokens, production data, or large raw logs.
 
-**Accounts** are the central entity. Each account belongs to a user and has a type, subtype, value, and currency.
+## Verification
 
-- **Types:** `asset`, `liability`
-- **Subtypes:** `depository`, `brokerage`, `crypto`, `property`, `vehicle`, `creditcard`, `loan`, `stock`
-- **Manual accounts** have no `institution_connection_id`; **synced accounts** are linked to one.
+Use the narrowest relevant checks, then broaden in proportion to risk:
 
-**Transactions** belong to accounts. They carry an amount, currency, date, description, and optional category.
+```sh
+bun install --frozen-lockfile
+bun run format
+bun run format:check
+bun run lint
 
-**Categories** are user-scoped and hierarchical (via `parent_id`). Each has a name, color, icon, and classification (`expense` / `income`).
-
-### Provider / Institution Hierarchy
-
-```
-Provider  (e.g. SaltEdge, SnapTrade)
-  └─ Institution  (e.g. Revolut, Fidelity)
-       └─ Provider Connection  (user ↔ provider auth)
-            └─ Institution Connection  (connection to a specific bank)
-                 └─ Accounts  →  Transactions
+cd apps/api && bun run typecheck && bun run test
+cd apps/dashboard && bun run typecheck && bun run build
+cd apps/docs && bun run typecheck && bun run build
+cd apps/website && bun run typecheck && bun run build
+cd apps/mobile && bun run typecheck
+cd packages/transactional && bun run typecheck && bun run build
 ```
 
-### Database Schema
+PR CI runs root lint/format, API tests, selected typechecks, and non-API builds. It omits dashboard/mobile typechecking and has no mobile build/test. Do not call CI full-monorepo verification. Record exact blockers; never report an unrun or failed command as passing.
 
-Schema files live in `apps/api/src/db/schema/`:
+## Git policy and task delivery
 
-| File              | Tables                                                                |
-| ----------------- | --------------------------------------------------------------------- |
-| `auth.ts`         | user, session, user_account, apikey, twoFactor, passkey, OAuth tables |
-| `accounts.ts`     | account                                                               |
-| `transactions.ts` | transaction                                                           |
-| `categories.ts`   | category                                                              |
-| `providers.ts`    | provider, institution, provider_connection, institution_connection    |
-| `currencies.ts`   | currency, rate                                                        |
-| `countries.ts`    | country                                                               |
-| `documents.ts`    | documents                                                             |
-| `webhooks.ts`     | webhook                                                               |
-| `relations.ts`    | Drizzle relation definitions                                          |
+- Do not discard, overwrite, amend, rebase, force-push, or rewrite user work.
+- Commits and pushes require explicit user or repository-policy authorization. When authorized, use a scoped task-ID commit, verify branch/remote, and never bypass required checks.
+- After a task meets acceptance and its required checks pass, finish the authorized delivery: commit the scoped changes; integrate and push when the target and ownership are unambiguous; then remove task-only worktrees or branches only when they are inactive, unshared, fully integrated, and safe to delete.
+- Never delete an active primary worktree or a shared branch. Stop and report unresolved user changes, branch-protection failures, unavailable authorization, ambiguous integration targets, or destructive cleanup.
+- Archive any delegated task thread only after its result is personally inspected and integrated.
+- Deployment and production migration operations require explicit scope and credentials; never infer authorization.
 
-Migrations: `apps/api/drizzle/`
+## Orchestrator loop
 
-## API Endpoints
+1. Orient: read startup documents, inspect status, and reconcile the request with code and `TASKS.md`.
+2. Frame: set outcome, acceptance, dependencies, review needs, and focused verification.
+3. Split: delegate bounded non-overlapping work; keep shared control files and integration with the primary agent.
+4. Implement the smallest coherent source change.
+5. Integrate by personally inspecting delegated results and the complete diff.
+6. Verify with focused, negative/security, then proportionate broader checks.
+7. Learn by updating `FAILURES.md` and promoting prevention into guidance or automation.
+8. Close by updating `TASKS.md`, documentation, final diff, evidence, and remaining review.
 
-All routes live under `/api` (see `apps/api/src/routes/`).
+Keep at most one implementation slice `In Progress`. Bounded audits and independent reviews may run in parallel. Select the first unblocked ordered `Ready` task unless the user sets another priority.
 
-### Financial Data
-
-| Method   | Path                           | Purpose                       |
-| -------- | ------------------------------ | ----------------------------- |
-| `GET`    | `/api/account`                 | List all user accounts        |
-| `POST`   | `/api/account`                 | Create manual account         |
-| `GET`    | `/api/account/:id`             | Get account by ID             |
-| `PUT`    | `/api/account/:id`             | Update account                |
-| `DELETE` | `/api/account/:id`             | Delete account                |
-| `GET`    | `/api/transaction`             | List transactions (date desc) |
-| `POST`   | `/api/transaction`             | Create transaction            |
-| `GET`    | `/api/account/:id/transaction` | Transactions for one account  |
-| `GET`    | `/api/category`                | List categories               |
-| `POST`   | `/api/category`                | Create category               |
-
-### Connections & Providers
-
-| Method | Path                          | Purpose                      |
-| ------ | ----------------------------- | ---------------------------- |
-| `GET`  | `/api/provider`               | List providers               |
-| `GET`  | `/api/institution`            | List institutions            |
-| `GET`  | `/api/provider-connection`    | List provider connections    |
-| `GET`  | `/api/institution-connection` | List institution connections |
-| `*`    | `/api/connections`            | Connection management        |
-
-### Other
-
-| Path            | Purpose                                   |
-| --------------- | ----------------------------------------- |
-| `/api/auth/*`   | Better Auth handlers                      |
-| `/api/chat`     | AI financial advisor (streaming)          |
-| `/api/currency` | Currency list                             |
-| `/api/rate`     | Exchange rates                            |
-| `/api/country`  | Country list                              |
-| `/mcp`          | MCP server endpoint (OAuth-authenticated) |
-| `/callback/*`   | Provider OAuth callbacks                  |
-| `/oauth/*`      | OAuth consent / sign-in pages             |
-
-### OpenAPI
-
-The API self-documents via `@elysiajs/openapi`. Auth uses either:
-
-- `x-api-key` header (API key)
-- `Authorization: Bearer <token>` (JWT)
-- Session cookie (web)
-
-## Authentication
-
-Handled by Better Auth (`apps/api/src/lib/auth.tsx`).
-
-**Supported methods:** email/password, passkeys (WebAuthn), API keys, two-factor authentication, OAuth.
-
-**Plugins:** `@better-auth/passkey`, `@better-auth/stripe`, `@better-auth/expo`, `@better-auth/oauth-provider`.
-
-The auth middleware at `apps/api/src/middleware/auth.ts` is an Elysia plugin that protects routes.
-
-## AI Features
-
-- **Chat endpoint** (`apps/api/src/routes/chat/`): streams responses via Vercel AI SDK through Cloudflare AI Gateway.
-- **Financial context** (`apps/api/src/routes/chat/utils.ts`): injects accounts, transactions, and categories into the system prompt.
-- **Dashboard advisor** (sidebar in protected layout): React chat UI via `@ai-sdk/react` in `apps/dashboard/src/components/advisor/`.
-- **Mobile chat** (`apps/mobile/src/app/(app)/chat/`): streaming chat with markdown rendering.
-
-## MCP Server
-
-Endpoint: `/mcp` (OAuth-authenticated via Better Auth as OAuth provider).
-
-**Tools:**
-
-| Tool               | Description                                                      |
-| ------------------ | ---------------------------------------------------------------- |
-| `get_accounts`     | Returns user accounts (limit 1–100, default 50)                  |
-| `get_transactions` | Returns user transactions (optional account filter, limit 1–100) |
-
-Implementation: `apps/api/src/mcp/`
-
-## Provider Integrations
-
-Providers implement the `IProvider` interface (`apps/api/src/providers/types.ts`):
-
-```
-getInstitutions, registerUser, deregisterUser,
-connect, reconnect, refreshConnection,
-getAccounts, getTransactions
-```
-
-**Current providers:** SaltEdge (`apps/api/src/providers/saltedge/`), SnapTrade (`apps/api/src/providers/snaptrade/`).
-
-The provider interface is designed so developers can add their own integrations — build a custom bank scraper, crypto exchange connector, or anything else that implements `IProvider`, and push data into Guilders via the API.
-
-## Background Jobs
-
-| Schedule | Job                    | Location                                |
-| -------- | ---------------------- | --------------------------------------- |
-| Hourly   | Sync exchange rates    | `apps/api/src/cron/`                    |
-| Daily    | Sync institution data  | `apps/api/src/cron/`                    |
-| Queue    | Process webhook events | `apps/api/src/queues/webhook-events.ts` |
-
-Queue: `guilders-webhook-events` (Cloudflare Queues, max batch 10, 5 retries, DLQ).
-
-## Implementation Notes for Agents
-
-1. **Accounts are the primary entity** — fetch accounts for the home view, not institution connections.
-2. **Transactions belong to accounts** — always show which account a transaction belongs to.
-3. **Synced vs manual** — check `institution_connection_id` to determine if an account is synced.
-4. **Use the Better Auth client** for all requests; it handles authentication automatically.
-5. **Currency handling** — accounts have their own currency; consider conversion for net-worth totals.
-6. **Eden treaty** — the dashboard uses `@elysiajs/eden` for end-to-end type-safe API calls.
-7. **React 19 compiler** — the dashboard uses `babel-plugin-react-compiler`; avoid manual `useMemo`/`useCallback` where the compiler handles it.
-8. **Formatting** — ALWAYS run `bun format` after making any code changes to ensure the codebase remains consistently formatted.
-
-### Common Patterns
-
-**Fetch dashboard data:**
-
-```typescript
-const accounts = await fetch("/api/account").then((r) => r.json());
-const totalValue = accounts.reduce(
-  (sum, a) => sum + (a.type === "liability" ? -1 : 1) * Number(a.value),
-  0,
-);
-const transactions = await fetch("/api/transaction?limit=20").then((r) => r.json());
-```
-
-**Create manual account:**
-
-```typescript
-POST /api/account
-{
-  "name": "Emergency Cash",
-  "type": "asset",
-  "subtype": "depository",
-  "value": 5000,
-  "currency": "USD"
-}
-```
-
-**Create manual transaction:**
-
-```typescript
-POST /api/transaction
-{
-  "account_id": 123,
-  "amount": -150.00,
-  "currency": "USD",
-  "date": "2026-02-19",
-  "description": "Grocery shopping",
-  "category": "food"
-}
-```
-
-## Environment Variables
-
-- **Backend / scripts:** Use `process.env` for environment variables (API, db scripts, CLI scripts). This avoids having to determine whether code is used indirectly by scripts (e.g. db code used by `drizzle.config.ts` or migrations).
-- **Frontend:** For dashboard (and other frontend) code that needs env vars, **t3 env is preferred** (`@t3-oss/env-nextjs` or equivalent t3 env setup). You can use `process.env` as well, but t3 env gives validated, typed access and makes which variables are exposed to the client explicit.
-
-**API:** See `apps/api/.env.example` for the full list. Worker bindings and secrets are defined in `wrangler.jsonc` / dashboard; types in `apps/api/worker-configuration.d.ts`.
-
-| Group             | Variables                                                                                                                               |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Database**      | `DATABASE_URL` (PostgreSQL connection string)                                                                                           |
-| **URLs**          | `BACKEND_URL`, `DASHBOARD_URL`                                                                                                          |
-| **Secrets**       | `GUILDERS_SECRET` (provider state verification), `BETTER_AUTH_SECRET`                                                                   |
-| **Payments**      | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                                                                                            |
-| **Email**         | `RESEND_API_KEY`                                                                                                                        |
-| **Cloudflare**    | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_GATEWAY`, `CLOUDFLARE_AI_GATEWAY_TOKEN`, `CLOUDFLARE_R2_ACCESS_KEY`, `CLOUDFLARE_R2_SECRET_KEY` |
-| **Bindings**      | `PUBLIC_BUCKET` (R2), `USER_BUCKET` (R2), `WEBHOOK_QUEUE` (Queue)                                                                       |
-| **Dev tunnels**   | `NGROK_TOKEN`, `NGROK_URL` (optional, for provider callbacks)                                                                           |
-| **SnapTrade**     | `SNAPTRADE_CLIENT_ID`, `SNAPTRADE_CLIENT_SECRET`                                                                                        |
-| **SaltEdge**      | `SALTEDGE_APP_ID`, `SALTEDGE_SECRET`                                                                                                    |
-| **EnableBanking** | `ENABLEBANKING_CLIENT_ID`, `ENABLEBANKING_CLIENT_PRIVATE_KEY`                                                                           |
-| **Teller**        | `TELLER_APPLICATION_ID`, `TELLER_PRIVATE_KEY`, `TELLER_ENVIRONMENT`, `TELLER_WEBHOOK_SECRET`                                            |
+Detailed implemented boundaries and known seams are in `docs/ARCHITECTURE.md`. The proposed MoneyMoney migration domain plan is in `docs/MONEYMONEY_MIGRATION.md`; task status remains only in `TASKS.md`.

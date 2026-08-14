@@ -1,0 +1,73 @@
+# Failure Learning Log
+
+Record reusable lessons from mistakes, regressions, environment problems, misleading checks, collisions, or user corrections. Do not include secrets or large raw logs. Update an existing entry when it repeats.
+
+## Entry template
+
+### F-NNN — Short specific title
+
+- Date:
+- Context:
+- Symptom:
+- Cause:
+- Correction:
+- Prevention:
+- Evidence:
+- Status: Resolved, mitigated, monitoring, or investigating
+
+## Entries
+
+### F-001 — Declared Bun toolchain absent from the base environment
+
+- Date: 2026-08-14
+- Context: Control-plane bootstrap and SEC-002 verification.
+- Symptom: `bun --version` failed with `/bin/sh: bun: not found`.
+- Cause: The runner did not provide the repository's declared Bun 1.3.9 toolchain or dependencies.
+- Correction: Downloaded the exact Bun 1.3.9 binary to `/tmp`, restored executable mode, and installed the frozen lockfile.
+- Prevention: Check `command -v bun` and version before planning checks; provision exactly `package.json`'s version and never call blocked checks passing.
+- Evidence: `package.json` declares `bun@1.3.9`; the temporary binary reports `1.3.9` and installed 4,541 packages from the frozen lock.
+- Status: Mitigated
+
+### F-002 — Repository edit helper cannot start in this runner
+
+- Date: 2026-08-14
+- Context: Creating persistent control-plane files.
+- Symptom: Direct and shell-invoked `apply_patch` failed before reading a target because `bwrap` could not create a namespace.
+- Cause: The runner disables the unprivileged namespace required by the edit helper.
+- Correction: Confirmed status remained unchanged, used controlled exact-content writes, and required formatter plus full diff inspection.
+- Prevention: Try one small edit first; if the same namespace error recurs, record the fallback and validate every write with formatter, `git diff --check`, and direct inspection.
+- Evidence: `bwrap: No permissions to create a new namespace` occurred twice.
+- Status: Mitigated
+
+### F-003 — Active worktree vanished during verification
+
+- Date: 2026-08-14
+- Context: First parallel SEC-002 test/typecheck run after dependency installation.
+- Symptom: The configured worktree path disappeared; its parent remained, and Git no longer listed it.
+- Cause: Runner/worktree lifecycle failure; no repository command issued by the task intentionally removed it.
+- Correction: Verified the original status had been clean, reconstructed a detached registered worktree at exact commit `bf9b18a`, reinstalled the frozen lockfile, and reapplied/reverified the inspected changes.
+- Prevention: Confirm the worktree is registered before long verification; after unexpected process failures, verify `pwd`, status, HEAD, and worktree registry before any recovery; never continue in a different checkout.
+- Evidence: `git worktree list --porcelain` omitted the path; reconstruction returned HEAD `bf9b18a`; subsequent checks run in the restored path.
+- Status: Resolved
+
+### F-004 — Elysia normalization hid fail-closed DTO behavior
+
+- Date: 2026-08-14
+- Context: SEC-002 public account allowlist.
+- Symptom: An exact TypeBox allowlist with `additionalProperties: false` still returned 200 for reserved fields because Elysia stripped them before validation.
+- Cause: Elysia 1.4 normalizes request objects by default.
+- Correction: Added a route transform that inspects raw parsed keys before schema normalization and throws a 422 for unexpected fields.
+- Prevention: Security-sensitive DTO tests must assert rejection, not only absence from persistence; inspect framework normalization order when exact input rejection is required.
+- Evidence: The first focused run failed 8/16 tests with received 200; the corrected focused run passed all 16.
+- Status: Resolved
+
+### F-005 — Inline PATH assignment did not cover chained checks
+
+- Date: 2026-08-14
+- Context: Broader SEC-002 verification with temporary Bun.
+- Symptom: The first command passed, but a chained `bun` command failed with `bun: not found`, so API typecheck/root lint did not run in that invocation.
+- Cause: `PATH=... command1 && command2` scopes the assignment to `command1` only.
+- Correction: Reran each check with the absolute Bun path.
+- Prevention: With a temporary toolchain, invoke the absolute binary for every chained command or export a task-specific PATH in a script scope; report results per command.
+- Evidence: Full API tests and format check passed before exit 127; explicit reruns were used for the remaining gates.
+- Status: Resolved

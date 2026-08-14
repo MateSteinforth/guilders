@@ -9,7 +9,23 @@ import { filterLockedUpdate } from "../../lib/locked-attributes";
 import { deliverUserWebhookEvents } from "../../lib/user-webhooks";
 import { authPlugin } from "../../middleware/auth";
 import { errorSchema } from "../../utils/error";
-import { createAccountSchema, idParamSchema, subtypeToType, updateAccountSchema } from "./types";
+import {
+  createAccountSchema,
+  getUnexpectedAccountInputFields,
+  idParamSchema,
+  subtypeToType,
+  updateAccountSchema,
+} from "./types";
+
+function rejectUnexpectedAccountInput(body: unknown) {
+  const unexpectedFields = getUnexpectedAccountInputFields(body);
+
+  if (unexpectedFields.length > 0) {
+    throw status(422, {
+      error: `Unexpected account fields: ${unexpectedFields.join(", ")}`,
+    });
+  }
+}
 
 export const accountRoutes = new Elysia({
   prefix: "/account",
@@ -89,8 +105,10 @@ export const accountRoutes = new Elysia({
     {
       auth: true,
       body: createAccountSchema,
+      transform: ({ body }) => rejectUnexpectedAccountInput(body),
       response: {
         200: t.Ref("#/components/schemas/Account"),
+        422: errorSchema,
         500: errorSchema,
       },
       detail: {
@@ -227,9 +245,11 @@ export const accountRoutes = new Elysia({
       auth: true,
       params: idParamSchema,
       body: updateAccountSchema,
+      transform: ({ body }) => rejectUnexpectedAccountInput(body),
       response: {
         200: t.Ref("#/components/schemas/Account"),
         409: errorSchema,
+        422: errorSchema,
         404: errorSchema,
         500: errorSchema,
       },

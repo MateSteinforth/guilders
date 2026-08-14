@@ -62,7 +62,6 @@ export async function createTestUserWithAccount(options: {
   email?: string;
   account: {
     name: string;
-    type?: string;
     subtype?: string;
     value?: string;
     currency?: string;
@@ -72,7 +71,6 @@ export async function createTestUserWithAccount(options: {
   const result = await signUpTestUser(email);
 
   const accountPayload = {
-    type: "asset",
     subtype: "depository",
     value: "1000",
     currency: "EUR",

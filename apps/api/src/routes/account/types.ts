@@ -23,13 +23,36 @@ export const idParamSchema = t.Object({
   id: t.Number(),
 });
 
-export const createAccountSchema = t.Omit(insertAccountSchema, [
-  "id",
-  "user_id",
-  "created_at",
-  "updated_at",
-  "locked_attributes",
-]);
+const accountInputFields = [
+  "cost",
+  "currency",
+  "documents",
+  "image",
+  "investable",
+  "name",
+  "notes",
+  "parent",
+  "subtype",
+  "tax_rate",
+  "taxability",
+  "ticker",
+  "units",
+  "value",
+] as const;
+
+const accountInputFieldSet = new Set<string>(accountInputFields);
+
+export function getUnexpectedAccountInputFields(body: unknown): string[] {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return [];
+  }
+
+  return Object.keys(body).filter((field) => !accountInputFieldSet.has(field));
+}
+
+export const createAccountSchema = t.Pick(insertAccountSchema, [...accountInputFields], {
+  additionalProperties: false,
+});
 export const updateAccountSchema = t.Partial(createAccountSchema);
 
 export type Account = DbAccount & {
@@ -42,9 +65,6 @@ export type Account = DbAccount & {
   children?: Account[];
 };
 
-export type CreateAccount = Omit<
-  InsertAccount,
-  "id" | "user_id" | "created_at" | "updated_at" | "locked_attributes"
->;
+export type CreateAccount = Pick<InsertAccount, (typeof accountInputFields)[number]>;
 
 export type UpdateAccount = Partial<CreateAccount>;

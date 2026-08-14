@@ -1,4 +1,4 @@
-import type { Currency } from "@guilders/api/types";
+import type { CreateAccount, Currency } from "@guilders/api/types";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -94,10 +94,8 @@ export function AddAccountDialog() {
 
     try {
       await addAccount({
-        type:
-          data.accountType === "creditcard" || data.accountType === "loan" ? "liability" : "asset",
         name: data.accountName,
-        subtype: data.accountType,
+        subtype: data.accountType as CreateAccount["subtype"],
         value: data.value,
         currency: data.currency,
       });

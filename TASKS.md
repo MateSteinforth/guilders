@@ -1,0 +1,385 @@
+# Guilders Task Board
+
+Single authority for planned work and status. Ready work is ordered top to bottom. Keep at most one implementation slice `In Progress`; audits/reviews may run in parallel.
+
+States: `Backlog`, `Ready`, `In Progress`, `Human Review`, `Blocked`, `Done`.
+
+## In Progress
+
+None.
+
+## Ready — ordered
+
+### SEC-003 — Enforce connection ownership through sync and reconnect (P0)
+
+- Outcome: User-triggered paths cannot load/invoke another user's institution or provider credentials, including through malformed legacy rows.
+- Current gap: Reconnect loads institution connections by ID without proving the full user relationship; `syncAccountData` loads an account/provider credential chain using account ID alone.
+- Sources: connection routes, `apps/api/src/lib/sync-connection-data.ts`, account/institution/provider-connection schemas and migrations.
+- Acceptance: Prove account → institution connection → provider connection ownership and requested provider/institution consistency; cross-user/mismatch tests fail before provider calls; add a DB invariant or record a narrowly justified staged decision; audit inconsistent rows before constraint rollout.
+- Dependencies: SEC-002.
+- Verification: Focused connection/sync tests, migration review if changed, API typecheck/test, root lint/format.
+- Documentation: Persistence ownership boundary.
+- Review: Independent security and DB-migration review.
+
+### SEC-004 — Remove provider credentials from API responses (P0)
+
+- Outcome: Provider credentials never cross the backend/browser boundary through responses or generated API types.
+- Current gap: Provider-connection GET serializes rows containing `secret`; `/connections/register` returns an upstream secret.
+- Sources: provider-connection/connection routes and types, dashboard consumers, OpenAPI.
+- Acceptance: Explicit redacted DTOs/selects; registration returns non-secret metadata; bodies, OpenAPI, Eden types, and logs omit secrets; regression tests pass.
+- Dependencies: None.
+- Verification: Focused route tests, API/dashboard typechecks, dashboard build, lint/format.
+- Documentation: Credential flow.
+- Review: Independent security and external-API compatibility review.
+
+### SEC-005 — Make provider authorization state short-lived and single-use (P0)
+
+- Outcome: Callbacks complete only the correct unexpired user/session/provider/institution/operation attempt.
+- Current gap: Signed state has only user/institution IDs; no expiry, nonce, provider/operation/session binding, or replay store.
+- Sources: `apps/api/src/providers/state.ts`, provider connect/callback handlers, persistence/bindings.
+- Acceptance: Random nonce/JTI, issued/expiry, provider, operation, user, institution, and supported session binding; atomic consume; expiry/replay/misbinding negative tests; Teller and EnableBanking share it.
+- Dependencies: Existing store preferred; human approval for a new binding/service.
+- Verification: State/callback tests, sandbox smoke tests, API checks.
+- Documentation: Callback trust boundary.
+- Review: Independent security; infrastructure review if changed.
+
+### SEC-006 — Stop transporting Teller access tokens in URLs (P0)
+
+- Outcome: Teller credentials never enter URL/history/referrer/cache/query logs.
+- Current gap: Dashboard appends `access_token` to a callback query and callback reads it.
+- Sources: provider dialog, Teller callback/connection routes, response/log policy.
+- Acceptance: Authenticated POST body to dedicated completion route; atomically consume SEC-005 state; reject token on GET; no token/state echo; `no-store` and restrictive referrer policy; wrong-user/replay tests.
+- Dependencies: SEC-005.
+- Verification: Route tests, dashboard typecheck/build, Teller sandbox QA, lint/format.
+- Documentation: Teller connection flow.
+- Review: Security and human Teller/observability smoke test.
+
+### MM-001 — Define and test the MoneyMoney migration contract (P0)
+
+- Outcome: A versioned, checksum-protected migration bundle and explicit supported/unsupported field matrix make later imports deterministic and auditable.
+- Current gap: MoneyMoney export capabilities, stable identifiers, locale behavior, pending/booking semantics, and mappings to Guilders have not been verified with repository fixtures.
+- Sources: `docs/MONEYMONEY_MIGRATION.md`, Guilders schemas/API contracts, future anonymized MoneyMoney fixtures, and the officially supported MoneyMoney AppleScript/property-list interface.
+- Acceptance: Inventory exposed account/category/transaction/portfolio fields; add anonymized locale fixtures; define the versioned manifest/schema/checksums; specify IDs, signs, currency, dates, hierarchy, transfers, splits, archived records, unknown values, and unsupported fields; keep provider identifiers distinct from migration source IDs.
+- Dependencies: None.
+- Verification: Schema validation and fixture tests for supported locales/record types; checksum and malformed-bundle negative tests; human validation against an authorized MoneyMoney installation.
+- Documentation: Maintain the field matrix and bundle contract in the MoneyMoney domain guide.
+- Review: Human MoneyMoney, product, and privacy review required before dependent implementation.
+
+### SEC-012 — Secure default local PostgreSQL exposure (P1)
+
+- Outcome: Default self-hosting does not expose a predictable DB credential on all interfaces.
+- Current gap: Compose publishes 5432 with `postgres/postgres`.
+- Sources: `docker-compose.yml`, env examples, self-host docs.
+- Acceptance: Remove publication or bind loopback; require non-default credential with clear failure; document local and external-access opt-in.
+- Dependencies: None.
+- Verification: `docker compose config`, local connection, external-interface rejection.
+- Documentation: README/self-hosting.
+- Review: Human developer-compatibility review.
+
+### SEC-008 — Close mixed-credential rate-limit bypass (P1)
+
+- Outcome: Stable verified-principal limiting regardless of forged extra auth headers.
+- Current gap: Any `x-api-key` skips user limiting while an outer limit keys attacker-controlled header values.
+- Sources: auth/rate-limit middleware and tests.
+- Acceptance: Choose bucket after successful credential resolution; rotating bogus API keys cannot alter bearer/session bucket; valid API-key semantics avoid bypass/double-charge; exhaustion tests.
+- Dependencies: Coordinate with SEC-001.
+- Verification: Middleware tests, API checks, lint/format.
+- Documentation: Principal-key invariant.
+- Review: Security/API-owner review.
+
+### SEC-009 — Make MCP scopes fail closed (P1)
+
+- Outcome: Register financial tools only for explicit verified scopes.
+- Current gap: Missing/unknown/undecodable scopes get read access.
+- Sources: `apps/api/src/mcp/server.ts`, OAuth config, MCP tests/metadata.
+- Acceptance: Missing/malformed/unknown/OIDC-only grants no tools; explicit read/write maps exactly; authenticated scope source; null/empty/opaque/read/write tests.
+- Dependencies: Coordinate with SEC-001 and confirm Better Auth scope shape.
+- Verification: MCP/API checks and lint/format.
+- Documentation: MCP authorization.
+- Review: Security and compatibility review.
+
+### SEC-010 — Restrict credentialed CORS (P1)
+
+- Outcome: Only configured trusted origins receive credentialed browser responses.
+- Current gap: API reflects all origins with credentials.
+- Sources: API app, env config/examples, deployed clients, CORS history.
+- Acceptance: Environment allowlist; untrusted/null origins get no credentialed headers; production/local clients work; non-browser API-key use remains; preflight tests.
+- Dependencies: Deployed origin inventory.
+- Verification: CORS/API checks and lint/format.
+- Documentation: Environment/self-hosting.
+- Review: Human operational origin confirmation.
+
+### SEC-013 — Enforce category-parent ownership (P2)
+
+- Outcome: Categories reference only same-user non-cyclic parents.
+- Current gap: Create validates ownership; update does not, and DB lacks an analogous composite constraint.
+- Sources: category routes/schema/migration/tests.
+- Acceptance: Reject cross-user/missing/self/cyclic parents; prefer DB constraint; safely handle existing rows; two-user tests.
+- Dependencies: Existing-data audit before migration.
+- Verification: Category tests, migration/API checks.
+- Documentation: Ownership invariant.
+- Review: Security/migration review.
+
+### SEC-014 — Sanitize global API errors (P2)
+
+- Outcome: Safe stable client errors with correlated operator diagnostics.
+- Current gap: Global handler forces 500 and can return raw exceptions.
+- Sources: API app, error utilities/tests.
+- Acceptance: Preserve intentional safe statuses; generic unexpected response + correlation ID; stack/SQL/path/provider/secret data stays in structured server logs; injected-failure tests.
+- Dependencies: Minimal correlation convention.
+- Verification: Error/API checks and lint/format.
+- Documentation: API error contract.
+- Review: Security/compatibility review.
+
+### SEC-015 — Harden document uploads, previews, and headers (P2)
+
+- Outcome: Validate and safely serve documents without runtime third-party viewer code.
+- Current gap: Client MIME is trusted, `nosniff` is not explicit, and PDF worker loads from unpkg.
+- Sources: document routes/R2, dashboard preview, Worker headers.
+- Acceptance: Magic-byte/type/size checks; safe disposition/`nosniff`; bundled version-matched worker; deliberate CSP/frame/referrer/HSTS; spoofed-MIME tests and browser preview.
+- Dependencies: Supported formats/sizes and header layer decision.
+- Verification: Document/API/dashboard checks, build, browser test.
+- Documentation: Upload/browser-security policy.
+- Review: Security and human CSP/browser review.
+
+### TEST-001 — Restore complete monorepo CI verification (P2)
+
+- Outcome: CI typechecks maintained TypeScript apps and covers sensitive boundaries proportionally.
+- Current gap: Dashboard/mobile typechecks omitted; mobile/non-API tests absent; sensitive API route gaps.
+- Sources: PR workflow, manifests, tests.
+- Acceptance: Add dashboard typecheck; decide mobile gate; incrementally cover providers/callbacks/queue/cron/chat/billing/webhooks; bounded runtime.
+- Dependencies: Resolve baseline dashboard/mobile errors.
+- Verification: Workflow syntax and represented local commands.
+- Documentation: AGENTS verification matrix.
+- Review: Human CI runtime/mobile-support decision.
+
+### DOC-001 — Reconcile stale user documentation (P2)
+
+- Outcome: Docs match frameworks, providers, routes, variables, models, and deployment.
+- Current gap: SaltEdge, old fields/endpoints, encrypted-secret claim, `API_URL`, unsupported commands, and full-stack compose claims are stale.
+- Sources: README, app docs, source/config/manifests.
+- Acceptance: Correct contradictions; label aspirational work proposed; verify commands/config; docs build.
+- Dependencies: Apply after credential/self-host security changes.
+- Verification: Docs typecheck/build and link/command review.
+- Documentation: Documentation-only.
+- Review: Editorial/product review.
+
+### OPS-001 — Correct deployment path filters (P2)
+
+- Outcome: Root/shared dependency changes trigger affected deployments.
+- Current gap: Deploy filters omit root `package.json`; docs filters omit shared inputs.
+- Sources: deploy workflows, manifests, lockfile.
+- Acceptance: Cover root manifest, lock, shared packages, and app inputs without unrelated deployment storms.
+- Dependencies: None.
+- Verification: YAML parse and changed-path scenarios.
+- Documentation: Architecture deployment section.
+- Review: Operational review.
+
+## Human Review
+
+### SEC-001 — Upgrade vulnerable auth and server-function dependencies (P0)
+
+- Outcome: No deployed identified exploitable Better Auth/OAuth or TanStack server-function advisory remains.
+- Current gap: Lock has mixed Better Auth 1.5.3/1.5.4 and `@tanstack/start-server-core@1.166.2`; identified issues include OAuth refresh replay/client auth, registration, redirect XSS, audience binding, and server-function handling.
+- Sources: manifests/lock, auth/OAuth config, server functions, auth/MCP tests.
+- Acceptance: One supported compatible Better Auth family release containing all approved fixes; TanStack at/above fixed release; no old duplicate runtime; authoritative scan; session/bearer/API-key/passkey/OAuth/MCP/optional Stripe/Expo/server-function flows; residual reachability, deployment, revocation, and dynamic-registration policy documented.
+- Dependencies: Human release selection because the identified audience fix was beta-line during audit; decide unauthenticated dynamic registration and token revocation. Temporary Bun 1.3.9/network are available this session.
+- Verification: Fresh install/scan, full API checks, dashboard typecheck/build, root gates, OAuth negative tests.
+- Documentation: Auth baseline and migration/revocation notes.
+- Review: Security and human release/operations approval.
+
+### SEC-007 — Encrypt and rotate provider credentials (P0)
+
+- Outcome: DB compromise alone does not expose provider credentials; safe rotation without account loss.
+- Current gap: Plaintext `varchar`, no encryption/rotation, contrary to docs.
+- Sources: provider-connection schema/adapters, env/bindings, migrations, exports/cleanup.
+- Acceptance: Authenticated envelope encryption with versioned key IDs; centralized decryption; no plaintext logs; migration, rollback, recovery, upstream rotation; tamper/mixed-key tests; docs corrected.
+- Dependencies: SEC-004/006 and human key-management/rotation choice.
+- Verification: Crypto/migration/regression/runbook checks.
+- Documentation: Trust boundary and rotation runbook.
+- Review: Human security/operations approval.
+
+### SEC-011 — Constrain webhooks against SSRF/fan-out (P1)
+
+- Outcome: Webhooks cannot reach internal infrastructure or amplify uncontrolled requests.
+- Current gap: HTTPS-only validation; no private/DNS/redirect/count/concurrency/retry bounds; direct `waitUntil` fan-out.
+- Sources: webhook routes/utilities/schema, delivery library, queue.
+- Acceptance: Block private/link-local/loopback/multicast/metadata/encoded IPv6; Workers DNS-rebinding defense; redirect validation/disable; endpoint/body/concurrency/retry caps; queued DLQ delivery; adversarial tests.
+- Dependencies: Human egress and queue design choice.
+- Verification: URL/DNS/redirect/fan-out/queue/API checks.
+- Documentation: Delivery guarantees/restrictions.
+- Review: Human platform/security approval.
+
+### SEC-016 — Add trusted confirmation for AI mutations (P1)
+
+- Outcome: Untrusted content/client flags alone cannot execute financial writes.
+- Current gap: `readOnly: false` exposes mutations; model context includes untrusted data.
+- Sources: chat/tool adapter, MCP metadata, advisor clients.
+- Acceptance: Approved risk tiers; short-lived user-bound exact-action confirmation artifact, atomically consumed; untrusted-data isolation; tamper/replay/cross-user/argument-change/prompt-injection tests.
+- Dependencies: Human confirmation UX/action policy.
+- Verification: Chat/tool/adversarial and client checks.
+- Documentation: AI safety/confirmation model.
+- Review: Human product/security approval.
+
+## Blocked
+
+None.
+
+## Backlog
+
+Detailed proposed behavior for all `MM-*` work is preserved in `docs/MONEYMONEY_MIGRATION.md`; status and evidence live only here.
+
+### MM-002 — Deliver a production-ready self-host workflow (P0)
+
+- Outcome: A new user can run API, dashboard, PostgreSQL, migrations, and persistent storage through one documented workflow.
+- Current gap: Compose provisions development PostgreSQL only; full-stack deployment, safe secrets, health checks, backup, restore, and rollback are absent.
+- Sources: Compose, Worker/app manifests, env examples, self-hosting docs, deployment workflows.
+- Acceptance: Full-stack services, health checks, persistent volumes, automatic migrations, generated-secret guidance, URL/TLS configuration, upgrade/backup/restore/rollback procedures, and a fresh-install account/transaction smoke test.
+- Dependencies: SEC-012; coordinate R2-compatible document storage decisions.
+- Verification: Rendered configuration, fresh-install smoke test, restart/persistence test, backup/restore exercise.
+- Documentation: Replace fragmented self-host instructions with one supported runbook.
+- Review: Human security and operations review.
+
+### MM-003 — Build the MoneyMoney macOS export helper (P0)
+
+- Outcome: A user exports supported MoneyMoney data into a validated portable bundle without editing scripts or modifying MoneyMoney.
+- Current gap: No helper, packaging, permissions flow, or bundle producer exists.
+- Sources: MM-001 contract, supported MoneyMoney AppleScript/property-list interface, macOS packaging/signing configuration.
+- Acceptance: Export stable IDs and supported data; detect app/permission failures; never modify source data; redact logs; validate/summarize output; upload to a selected instance or save locally; provide safe reproducible installation/signing guidance.
+- Dependencies: MM-001.
+- Verification: Anonymized fixture tests, locale/permission/error tests, checksum validation, human macOS/MoneyMoney smoke test.
+- Documentation: Installation, privacy, permissions, and troubleshooting guide.
+- Review: Human macOS security, signing, and MoneyMoney compatibility review.
+
+### MM-004 — Add a transactional idempotent migration API (P0)
+
+- Outcome: Valid bundles can be previewed, imported, retried, resumed, and rolled back without duplicates or unexplained partial state.
+- Current gap: No migration endpoint, import-batch persistence, source-ID model, preview normalization, or rollback exists.
+- Sources: MM-001 contract, API routes, DB schemas/migrations, ownership middleware, queue/background processing.
+- Acceptance: Validate version/checksums before writes; normalize preview; import categories/accounts/transactions in order; persist batch/source IDs/outcomes/mappings; bound memory; report progress/errors; make retries idempotent and rollback batch-scoped.
+- Dependencies: MM-001; SEC-003 ownership invariant.
+- Verification: API/migration tests for malformed input, cross-user access, retries, interruption/resume, rollback, large histories, and atomic failure behavior.
+- Documentation: Import API, persistence model, recovery semantics.
+- Review: Independent security and migration review.
+
+### MM-005 — Add a guided dashboard import wizard (P0)
+
+- Outcome: Users preview, correct, confirm, monitor, and review a MoneyMoney migration through onboarding/settings.
+- Current gap: No upload/preview/mapping/progress/reconciliation UI exists.
+- Sources: MM-004 API, dashboard routes/components/query patterns, design system.
+- Acceptance: Helper/upload entry paths; account/currency/balance/category/date/count/duplicate/unsupported previews; mapping corrections; progress and interruption recovery; actionable warnings; downloadable final report.
+- Dependencies: MM-004 and stable preview contract.
+- Verification: Component/integration tests, dashboard typecheck/build, accessibility checks, human end-to-end visual review.
+- Documentation: User migration walkthrough.
+- Review: Human product, visual, accessibility, and privacy review.
+
+### MM-006 — Reconcile imports and prevent silent loss (P0)
+
+- Outcome: Completion is blocked when source/destination counts, currencies, ranges, or balances have unexplained discrepancies.
+- Current gap: No dry-run, per-currency reconciliation, discrepancy taxonomy, or confirmation-bound commit exists.
+- Sources: MM-001 contract, MM-004 batch records, account/transaction/category schemas.
+- Acceptance: Compare per-account/per-currency balances, counts, date ranges, uncategorized/pending/unsupported/skipped records; distinguish expected differences; require summary-bound confirmation; support read-only dry run.
+- Dependencies: MM-004.
+- Verification: Reconciliation unit/integration tests covering sign, currency, loss, duplication, and mismatch failures.
+- Documentation: Reconciliation contract and operator troubleshooting.
+- Review: Human finance-domain/product review.
+
+### MM-007 — Add migration end-to-end release gates (P0)
+
+- Outcome: A fresh self-host installation can complete representative migrations without loss, duplication, sign reversal, wrong ownership, or currency corruption.
+- Current gap: No anonymized migration fixtures or end-to-end release workflow exists.
+- Sources: MM-001 fixtures and MM-002 through MM-006 implementations, CI workflows.
+- Acceptance: Cover locales, currencies, hierarchy, transfers, splits, pending/investment/closed accounts; test dry run, retry, malformed/checksum failure, cancellation/resume, rollback, and reconciliation blockers.
+- Dependencies: MM-002 through MM-006.
+- Verification: Automated fresh-install end-to-end suite and dashboard verification.
+- Documentation: Release gate and fixture-maintenance guide.
+- Review: Human release/security sign-off.
+
+### MM-008 — Add a MoneyMoney CSV fallback importer (P1)
+
+- Outcome: Users without the helper can import CSV through the same safe preview, deduplication, rollback, and reconciliation pipeline.
+- Current gap: No locale-aware CSV parser/mapping interface exists.
+- Sources: MM-004 pipeline, MoneyMoney CSV samples, dashboard import UI.
+- Acceptance: Handle delimiter/quoting/encoding/translated headers/decimal/date/time-zone variants; automatic plus reusable manual mappings; require source/destination account distinction; disclose unavailable fidelity.
+- Dependencies: MM-004 through MM-006.
+- Verification: Locale/malformed/large-file/duplicate tests and dashboard mapping review.
+- Documentation: CSV limitations and helper recommendation.
+- Review: Human locale and product review.
+
+### MM-009 — Preserve extended transaction details (P1)
+
+- Outcome: Supported notes, tags, counterparties, dates, descriptions, bank metadata, and status survive migration without polluting core semantics.
+- Current gap: The core transaction model cannot represent every anticipated source field and no source-metadata policy exists.
+- Sources: MM-001 field matrix, transaction schema/API/UI.
+- Acceptance: Add safe typed mappings where justified; preserve unfamiliar fields in bounded source metadata; define precedence and privacy; expose only useful understandable UI.
+- Dependencies: MM-001 and MM-004.
+- Verification: Schema/migration/round-trip tests and representative UI checks.
+- Documentation: Field mapping and retention policy.
+- Review: Human product/privacy and migration review.
+
+### MM-010 — Migrate investment accounts and securities (P1)
+
+- Outcome: Portfolio quantities, identifiers, costs, currencies, valuations, and cash subaccounts migrate without being misrepresented as cash transactions.
+- Current gap: No verified MoneyMoney portfolio mapping or separate holdings reconciliation exists.
+- Sources: MM-001 portfolio fixtures, account/holding model, provider brokerage semantics.
+- Acceptance: Map ISIN/WKN/ticker where available; preserve quantity/cost/quote currency/valuation date; distinguish cash; reconcile holdings/valuations separately; report unsupported history.
+- Dependencies: MM-001 and MM-004.
+- Verification: Portfolio fixture, precision, currency, and reconciliation tests.
+- Documentation: Supported investment matrix and limitations.
+- Review: Human investment-domain review.
+
+### MM-011 — Migrate statement documents when exportable (P1)
+
+- Outcome: Authorized documents migrate with verified metadata and deterministic links, while ambiguous matches enter review.
+- Current gap: Exportability, safe matching, and imported-document storage/backup behavior are unverified.
+- Sources: MM-001 investigation, document routes/R2, MoneyMoney Statements interface.
+- Acceptance: Use only supported/user-authorized exports; checksum/type/size validation; deterministic account/transaction matching; unassigned review queue; preserve safe metadata; include storage in backup/restore.
+- Dependencies: MM-001, MM-004, MM-002, and SEC-015.
+- Verification: Document security/matching/storage/restore tests and human source-export validation.
+- Documentation: Document support, retention, and backup.
+- Review: Human security/privacy and MoneyMoney review.
+
+### MM-012 — Support safe incremental transition imports (P2)
+
+- Outcome: Users can import newer or changed records during migration without duplicates or silent overwrites of Guilders edits.
+- Current gap: No migration cursor/change-conflict model exists.
+- Sources: MM-004 source IDs/batches and MM-006 reconciliation.
+- Acceptance: Date/cursor-based incremental bundles; idempotent duplicate handling; changed-source conflict preview; confirmation before overwriting user edits; clearly not a permanent sync provider.
+- Dependencies: MM-004 and MM-006.
+- Verification: Repeated/incremental/conflict/replay tests.
+- Documentation: Transition workflow and limitations.
+- Review: Human product/data-integrity review.
+
+### MM-013 — Publish migration and troubleshooting runbooks (P2)
+
+- Outcome: Users can complete and verify migration, recover from common failures, roll back, and take a final backup without specialist help.
+- Current gap: No end-to-end MoneyMoney guide or privacy-safe diagnostic procedure exists.
+- Sources: Implemented MM tasks and self-host runbook.
+- Acceptance: Screenshot-backed happy path; macOS permissions, large files, locales, mismatch/duplicate/unsupported troubleshooting; rollback/backup; printable final verification checklist; privacy-safe diagnostics.
+- Dependencies: MM-002 through MM-008 behavior must be stable.
+- Verification: Command/link review, docs typecheck/build, human novice walkthrough.
+- Documentation: This task owns the user/operator guides.
+- Review: Human editorial, support, and privacy review.
+
+### MM-014 — Add opt-in privacy-safe migration metrics (P2)
+
+- Outcome: Explicitly consenting users can report coarse quality signals without financial or identifying data leaving their instance.
+- Current gap: No approved telemetry schema, consent flow, retention policy, or endpoint exists.
+- Sources: Migration batches/error taxonomy, privacy policy, deployment configuration.
+- Acceptance: Local diagnostics by default; explicit opt-in; only versions, duration, anonymous counts, and categorized errors; exclude values/descriptions/names/IDs/documents; inspect payload; support revocation/retention limits.
+- Dependencies: Stable migration/error taxonomy and human telemetry decision.
+- Verification: Payload allowlist/privacy negative tests, consent/revocation tests, operational review.
+- Documentation: Exact collected fields, purpose, retention, disable/delete instructions.
+- Review: Human product, legal/privacy, and security approval.
+
+## Done
+
+### SEC-002 — Make provider-managed account linkage server-only (P0)
+
+- Outcome: Public account create/update uses an exact allowlist and rejects provider linkage, account type, identity, timestamp, and lock fields before Elysia normalization; type remains server-derived.
+- Sources changed: account route/types/tests, shared API test helper, dashboard add-account caller; invariants in AGENTS/architecture.
+- Acceptance evidence: POST/PUT reject `institution_connection_id`, `provider_account_id`, and `type` with 422; tests prove no account creation or persisted-field change; valid manual create/update and liability derivation pass; internal provider sync paths are unchanged.
+- Dependencies: None.
+- Verification: Focused account suite 18/18; full API suite 82/82; API typecheck passed; root format check and lint passed; dashboard build passed. Dashboard standalone typecheck remains a documented pre-existing multi-file baseline failure, while its SEC-002-specific subtype mismatch was corrected.
+- Documentation: Updated AGENTS and architecture.
+- Review: Independent security re-review completed; both low findings were resolved and no findings remain. No product decision.
