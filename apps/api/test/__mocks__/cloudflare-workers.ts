@@ -17,6 +17,9 @@ export class WorkflowEntrypoint {
 }
 
 export const env = {
+  RATE_LIMIT: {
+    limit: async (_options: { key: string }) => ({ success: true }),
+  },
   USER_BUCKET: {
     put: async () => undefined,
     get: async () => null,

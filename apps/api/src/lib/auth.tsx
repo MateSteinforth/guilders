@@ -153,7 +153,10 @@ export function createAuth(db?: Database) {
       },
     },
     plugins: [
-      apiKey(),
+      apiKey({
+        // Feature routes verify keys explicitly, then apply the shared verified-user quota.
+        rateLimit: { enabled: false },
+      }),
       twoFactor(),
       jwt(),
       passkey({

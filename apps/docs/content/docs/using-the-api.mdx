@@ -9,7 +9,7 @@ All endpoints require authenticated access:
 
 - Web: Better Auth session cookie.
 - Mobile and external clients: `Authorization: Bearer <token>`.
-- Some workflows may use `x-api-key` where defined in security schemes.
+- Scripts and integrations may use `x-api-key` for ordinary feature routes. Browser-session-bound provider connection authorization must use a session/bearer flow. If both are supplied, a verified session/bearer credential takes precedence.
 
 ## Core Endpoints
 

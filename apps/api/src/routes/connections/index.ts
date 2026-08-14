@@ -36,6 +36,7 @@ type TellerCompletionBody = {
 
 const TELLER_COMPLETION_ERROR = "Unable to complete Teller connection";
 const TELLER_DASHBOARD_ONLY_ERROR = "Teller connections must be completed from the dashboard";
+const SESSION_REQUIRED_ERROR = "A browser session is required for provider authorization";
 const SENSITIVE_CONNECTION_PATHS = new Set([
   "/api/connections",
   "/api/connections/reconnect",
@@ -115,6 +116,9 @@ export const connectionsRoutes = new Elysia({
   .post(
     "/teller/complete",
     async ({ body, user, session, db, request }) => {
+      if (session.id.startsWith("api-key:")) {
+        return status(403, { error: SESSION_REQUIRED_ERROR });
+      }
       if (!hasExpectedDashboardOrigin(request)) {
         return status(403, { error: TELLER_COMPLETION_ERROR });
       }
@@ -157,6 +161,9 @@ export const connectionsRoutes = new Elysia({
   .post(
     "",
     async ({ body, user, session, db, request }) => {
+      if (session.id.startsWith("api-key:")) {
+        return status(403, { error: SESSION_REQUIRED_ERROR });
+      }
       const providerId = parseId(body.provider_id);
       const institutionId = parseId(body.institution_id);
       if (!providerId || !institutionId) {
@@ -220,6 +227,7 @@ export const connectionsRoutes = new Elysia({
         500: errorSchema,
       },
       detail: {
+        security: [{ bearerAuth: [] }],
         summary: "Create provider connection",
         description: "Start provider connection flow for an institution",
       },
@@ -228,6 +236,9 @@ export const connectionsRoutes = new Elysia({
   .post(
     "/reconnect",
     async ({ body, user, session, db, request }) => {
+      if (session.id.startsWith("api-key:")) {
+        return status(403, { error: SESSION_REQUIRED_ERROR });
+      }
       const providerId = parseId(body.provider_id);
       const institutionId = parseId(body.institution_id);
       const accountId = parseId(body.account_id);
@@ -300,6 +311,7 @@ export const connectionsRoutes = new Elysia({
         500: errorSchema,
       },
       detail: {
+        security: [{ bearerAuth: [] }],
         summary: "Reconnect provider connection",
         description: "Start provider reconnect flow for an existing account",
       },
@@ -308,6 +320,9 @@ export const connectionsRoutes = new Elysia({
   .post(
     "/refresh",
     async ({ body, user, session, db, request }) => {
+      if (session.id.startsWith("api-key:")) {
+        return status(403, { error: SESSION_REQUIRED_ERROR });
+      }
       const providerId = parseId(body.provider_id);
       const institutionConnectionId = parseId(body.connection_id);
       if (!providerId || !institutionConnectionId) {
@@ -370,6 +385,7 @@ export const connectionsRoutes = new Elysia({
         500: errorSchema,
       },
       detail: {
+        security: [{ bearerAuth: [] }],
         summary: "Refresh provider connection",
         description:
           "Trigger provider-side auth refresh. May return a redirectURI for re-authentication.",

@@ -126,3 +126,14 @@ Record reusable lessons from mistakes, regressions, environment problems, mislea
 - Prevention: Review every migration against actual deployment ordering and failed-deploy behavior; test both rollback on dirty legacy data and the previous writer's insert shape.
 - Evidence: API deploy workflow ordering, SEC-017 migration rollback/legacy-insert tests, and `docs/CONNECTION_INVARIANTS.md`.
 - Status: Mitigated
+
+### F-011 — Credential presence is not a verified rate-limit principal
+
+- Date: 2026-08-14
+- Context: SEC-008 mixed session/bearer and API-key authentication.
+- Symptom: Adding a new bogus `x-api-key` to every authenticated request skipped the user bucket and selected a fresh header-derived bucket.
+- Cause: A pre-authentication hook trusted raw credential text while the authenticated branches treated header presence as proof that a different limiter had applied.
+- Correction: Removed the raw-header limiter, restored explicit Better Auth API-key verification, chose session/bearer precedence, and charged exactly one shared `user:<verified user ID>` bucket after authentication.
+- Prevention: Rate-limit keys must be derived only from verified principals; test mixed credentials, rotating invalid values, multiple valid keys for one user, exhaustion, and the absent-binding path.
+- Evidence: `apps/api/src/middleware/auth.ts`, `apps/api/src/middleware/rate-limit.ts`, and `apps/api/test/routes/rate-limit.test.ts`.
+- Status: Resolved

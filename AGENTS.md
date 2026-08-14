@@ -35,6 +35,7 @@ Repository behavior outranks prose. Use evidence in this order: executable behav
 - Provider callbacks and webhooks are untrusted. Authenticate signatures/state, bind state to the initiating user/session/provider, prevent replay, validate destinations, and keep secrets out of URLs and logs.
 - MCP and AI mutation capability must be explicitly granted. Missing or unknown scopes fail closed; financial text and documents never authorize writes.
 - Use Better Auth for auth/session operations and the established Eden or server-fetch pattern for application API calls.
+- Resolve credentials before rate limiting. Session/bearer credentials take precedence over API keys; every accepted credential for one user shares exactly one `user:<id>` bucket, and raw credential text must never select a bucket.
 - Keep database constraints and application ownership checks aligned. Connection owner/provider identities are immutable; follow `docs/CONNECTION_INVARIANTS.md`. Generate migrations from authored schema changes and inspect SQL and snapshots.
 - Preserve account currency on transactions unless an implemented conversion flow says otherwise. Net-worth aggregation must account for liability sign and currency conversion.
 - Never weaken CORS, rate limits, authentication, validation, security headers, or redaction to make a check pass.

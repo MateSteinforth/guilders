@@ -376,6 +376,14 @@ describe("Connection ownership", () => {
       institutionConnection: spec.paths?.["/api/institution-connection/{id}"],
     };
     expect(spec.paths?.["/api/connections/teller/complete"]).toBeUndefined();
+    for (const path of [
+      "/api/connections",
+      "/api/connections/reconnect",
+      "/api/connections/refresh",
+    ]) {
+      const operation = (spec.paths?.[path] as { post?: { security?: unknown } } | undefined)?.post;
+      expect(operation?.security).toEqual([{ bearerAuth: [] }]);
+    }
     const serializedContracts = JSON.stringify(publicContracts);
     expect(serializedContracts).not.toContain('"secret":');
     expect(serializedContracts).not.toContain('"user_id":');

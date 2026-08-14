@@ -64,7 +64,7 @@ Application authorization must enforce ownership where foreign keys cannot expre
 
 ### Authentication
 
-Better Auth provides email/password, bearer/session, API keys, JWT, 2FA, passkeys, Expo, an OAuth provider for MCP, and optional Stripe. Resend handles auth mail. User creation seeds categories; deletion queues provider/file cleanup. Most feature routes use shared auth middleware plus ownership predicates. Auth, well-known metadata, OAuth pages, and OpenAPI include intentionally public surfaces.
+Better Auth provides email/password, bearer/session, API keys, JWT, 2FA, passkeys, Expo, an OAuth provider for MCP, and optional Stripe. Resend handles auth mail. User creation seeds categories; deletion queues provider/file cleanup. Most feature routes use shared auth middleware plus ownership predicates. The middleware resolves session/bearer credentials before an `x-api-key`, verifies API keys through Better Auth, and applies the Cloudflare limit exactly once to `user:<verified user ID>`; extra or rotating credential text cannot choose a bucket. API keys use that same application quota instead of Better Auth’s separate per-key quota. Provider authorization initiation/completion requires a persisted browser session and rejects API-key principal contexts. Auth, well-known metadata, OAuth pages, and OpenAPI include intentionally public surfaces.
 
 ### Financial data and providers
 

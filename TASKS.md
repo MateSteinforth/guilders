@@ -10,17 +10,6 @@ None.
 
 ## Ready — ordered
 
-### SEC-008 — Close mixed-credential rate-limit bypass (P1)
-
-- Outcome: Stable verified-principal limiting regardless of forged extra auth headers.
-- Current gap: Any `x-api-key` skips user limiting while an outer limit keys attacker-controlled header values.
-- Sources: auth/rate-limit middleware and tests.
-- Acceptance: Choose bucket after successful credential resolution; rotating bogus API keys cannot alter bearer/session bucket; valid API-key semantics avoid bypass/double-charge; exhaustion tests.
-- Dependencies: Coordinate with SEC-001.
-- Verification: Middleware tests, API checks, lint/format.
-- Documentation: Principal-key invariant.
-- Review: Security/API-owner review.
-
 ### SEC-009 — Make MCP scopes fail closed (P1)
 
 - Outcome: Register financial tools only for explicit verified scopes.
@@ -353,6 +342,16 @@ Detailed proposed behavior for all `MM-*` work is preserved in `docs/MONEYMONEY_
 - Review: Human product, legal/privacy, and security approval.
 
 ## Done
+
+### SEC-008 — Close mixed-credential rate-limit bypass (P1)
+
+- Outcome: Session, bearer, and API-key requests consume one stable verified-user quota; raw or extra credential headers cannot select or bypass a bucket.
+- Sources changed: Better Auth API-key configuration; shared auth/rate-limit middleware; provider authorization guards and OpenAPI; Cloudflare binding mock and focused tests; AGENTS, architecture, API docs, decision, and failure records.
+- Acceptance evidence: Session/bearer credentials are resolved before API keys; standalone keys are explicitly verified through Better Auth; invalid keys return 401 without a Cloudflare allocation; all accepted credentials call `user:<verified user ID>` exactly once; rotating bogus keys exhaust the same bearer/cookie bucket; multiple keys for one user share capacity while users remain separate; Better Auth’s second per-key quota is disabled; all four persisted-session provider authorization flows reject API-key contexts and public operations advertise bearer-only security.
+- Dependencies: Uses the current Better Auth 1.5.4 verification API. Dependency upgrades and invalid-key log behavior remain tracked by SEC-001/SEC-014.
+- Verification: Focused rate-limit/connection/Teller suite 32/32; complete API suite 22 files and 135/135 tests; API typecheck passed; docs typecheck and production build passed (20/20 static pages); root format check and lint passed; `git diff --check` passed.
+- Documentation: Added the verified-principal guardrail, authentication/rate-limit architecture, API-key/provider-session boundary, DEC-002, and F-011.
+- Review: Independent security/API review found no remaining findings and independently passed focused tests, API typecheck, root gates, and diff check. The expected generic Better Auth invalid-key error log is a non-blocking SEC-014 follow-up.
 
 ### SEC-005 — Make provider authorization state short-lived and single-use (P0)
 
