@@ -76,7 +76,7 @@ Schedules run hourly rate sync via Frankfurter, daily institution sync, six-hour
 
 Chat persists conversations and streams through Cloudflare AI Gateway. Shared MCP definitions are adapted into AI SDK tools; currently a client-supplied `readOnly` choice controls mutation-tool inclusion. A Durable Object enforces weekly chat limits.
 
-`/mcp` uses Better Auth OAuth tokens. Tools cover accounts, transactions, categories, merchants, documents, institutions, rates, and balance history, including scoped mutations.
+`/mcp` verifies Better Auth JWT access tokens against the configured issuer, local JWKS, and exact MCP audience before trusting the subject or signed scope claim. The authorization server and protected-resource metadata advertise explicit `read` and `write` grants. `read` registers the nine read-only tools; `write` independently registers the twelve create/update/delete tools. Missing, non-string, empty, OIDC-only, and unknown scopes register no financial tools. Dynamic client registration defaults omitted scopes to identity-only `openid`, so financial capability always requires an explicit authorization request and consent.
 
 ### Billing, mail, storage
 

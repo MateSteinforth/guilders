@@ -149,7 +149,9 @@ Guilders exposes an MCP server so AI agents can access your financial data with 
 
 **Endpoint:** `https://api.guilders.app/mcp`
 
-Authenticates via OAuth — your AI agent requests access and you approve it through the dashboard.
+Authenticates via OAuth — your AI agent requests access and you approve it through the dashboard. Financial access is explicit: `read` grants the nine read-only tools and `write` grants the twelve create/update/delete tools; `write` does not imply `read`. Missing, malformed, identity-only, or unknown scopes grant no financial tools.
+
+Clients previously authorized without an explicit `read` or `write` grant must authorize again. Dynamically registered clients that relied on the old omitted-scope default may also need to register again before requesting those scopes.
 
 ## Build Your Own Integrations
 

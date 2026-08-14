@@ -19,3 +19,12 @@ Only durable implemented decisions belong here. Proposals and unresolved choices
 - Consequences: All accepted credentials for one user share capacity; invalid raw credentials allocate no Cloudflare bucket; mixed valid credentials use the documented session/bearer precedence; API keys work for ordinary feature routes but not session-bound provider authorization.
 - Evidence: Auth and rate-limit middleware, Better Auth configuration, connection-route guards, and `test/routes/rate-limit.test.ts`.
 - Superseded decision: The raw `apikey:<header hash>` bucket introduced by the initial rate-limit implementation.
+
+## DEC-003 — MCP financial capability requires explicit verified OAuth grants
+
+- Date: 2026-08-14
+- Context: The MCP server granted read tools when a token omitted or carried no recognized financial scope, and independently decoded the scope claim after a separate authentication request.
+- Decision: Verify JWT access tokens against the configured issuer, JWKS, and exact MCP audience; use only that verified subject and scope claim. Register read and mutation tools independently for explicit `read` and `write` grants, with no implied or fallback capability. Advertise both grants in OAuth metadata and default dynamic registrations with omitted scopes to identity-only `openid`.
+- Consequences: Missing, malformed, OIDC-only, and unknown grants expose no financial tools; `write` does not imply `read`; previously authorized clients without explicit grants must reauthorize and clients relying on old registration defaults may need to register again.
+- Evidence: OAuth provider/resource metadata, MCP verifier/server, exact tool-set tests, dynamic-registration tests, and dashboard consent behavior.
+- Superseded decision: The missing-or-unrecognized-scope read fallback introduced with the initial MCP scope filter.

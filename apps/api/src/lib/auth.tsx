@@ -13,6 +13,7 @@ import { env as cfEnv, waitUntil } from "cloudflare:workers";
 import { Stripe } from "stripe";
 
 import * as authSchema from "../db/schema/auth";
+import { McpScope } from "../mcp/scopes";
 import { seedDefaultCategoriesForUser } from "./categories";
 import { createDb, type Database } from "./db";
 import { resend } from "./resend";
@@ -168,6 +169,16 @@ export function createAuth(db?: Database) {
         loginPage: `${baseUrl}/oauth/sign-in`,
         consentPage: `${baseUrl}/oauth/consent`,
         validAudiences: [mcpAudience],
+        scopes: ["openid", "profile", "email", "offline_access", McpScope.read, McpScope.write],
+        clientRegistrationDefaultScopes: ["openid"],
+        clientRegistrationAllowedScopes: [
+          "openid",
+          "profile",
+          "email",
+          "offline_access",
+          McpScope.read,
+          McpScope.write,
+        ],
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
         silenceWarnings: {

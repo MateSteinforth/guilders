@@ -6,6 +6,7 @@ import { Elysia } from "elysia";
 
 import { createAuth } from "../../lib/auth";
 import { getOauthResourceClient } from "../../lib/oauth-resource-client";
+import { McpScope } from "../../mcp/scopes";
 
 const getAuthHandler = () => oauthProviderAuthServerMetadata(createAuth());
 const getOpenIdHandler = () => oauthProviderOpenIdConfigMetadata(createAuth());
@@ -25,6 +26,7 @@ const getProtectedResourceResponse = async () => {
   const metadata = await getOauthResourceClient().getProtectedResourceMetadata({
     resource: `${process.env.BACKEND_URL}/mcp`,
     authorization_servers: [`${process.env.BACKEND_URL}/api/auth`],
+    scopes_supported: [McpScope.read, McpScope.write],
   });
 
   return new Response(JSON.stringify(metadata), {

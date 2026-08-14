@@ -10,17 +10,6 @@ None.
 
 ## Ready — ordered
 
-### SEC-009 — Make MCP scopes fail closed (P1)
-
-- Outcome: Register financial tools only for explicit verified scopes.
-- Current gap: Missing/unknown/undecodable scopes get read access.
-- Sources: `apps/api/src/mcp/server.ts`, OAuth config, MCP tests/metadata.
-- Acceptance: Missing/malformed/unknown/OIDC-only grants no tools; explicit read/write maps exactly; authenticated scope source; null/empty/opaque/read/write tests.
-- Dependencies: Coordinate with SEC-001 and confirm Better Auth scope shape.
-- Verification: MCP/API checks and lint/format.
-- Documentation: MCP authorization.
-- Review: Security and compatibility review.
-
 ### SEC-010 — Restrict credentialed CORS (P1)
 
 - Outcome: Only configured trusted origins receive credentialed browser responses.
@@ -342,6 +331,16 @@ Detailed proposed behavior for all `MM-*` work is preserved in `docs/MONEYMONEY_
 - Review: Human product, legal/privacy, and security approval.
 
 ## Done
+
+### SEC-009 — Make MCP scopes fail closed (P1)
+
+- Outcome: MCP financial tools are registered only from explicit OAuth grants in an issuer-, audience-, and JWKS-verified access-token payload.
+- Sources changed: Better Auth OAuth provider/registration configuration; MCP verifier and tool registration; protected-resource metadata; dashboard consent; MCP/OAuth tests; README, architecture, decision, failure, and task records.
+- Acceptance evidence: Missing, non-string, empty, OIDC-only, and unknown grants advertise no financial tools; `read` registers exactly nine read tools; `write` independently registers exactly twelve mutation tools; both register all 21; ungranted calls return a tool-not-found error result. Invalid, opaque, expired, wrong-issuer, wrong-audience, or otherwise unverifiable tokens return generic 401; subject and scopes come only from the verified payload. Dynamic registration defaults omitted scope to `openid`, accepts explicit `read`/`write`, and rejects unknown scopes; both OAuth metadata surfaces advertise the same contract.
+- Dependencies: Uses the installed Better Auth local JWT/JWKS verifier. Existing clients authorized without explicit financial grants must reauthorize; clients relying on the previous dynamic-registration default may need to register again. Dependency upgrades remain tracked by SEC-001.
+- Verification: Focused MCP/OAuth suite 4 files and 26/26 tests; complete API suite 23 files and 152/152 tests; API typecheck passed; dashboard production build passed; root format check and lint passed; `git diff --check` passed.
+- Documentation: Added explicit scope and compatibility guidance, fail-closed MCP architecture, DEC-003, and F-012.
+- Review: Independent security/compatibility review found no remaining findings and independently passed focused tests, API typecheck, dashboard build, root gates, and diff check. A deployed signed-token/JWKS smoke test and consent component test remain non-blocking assurance gaps.
 
 ### SEC-008 — Close mixed-credential rate-limit bypass (P1)
 

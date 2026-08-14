@@ -137,3 +137,14 @@ Record reusable lessons from mistakes, regressions, environment problems, mislea
 - Prevention: Rate-limit keys must be derived only from verified principals; test mixed credentials, rotating invalid values, multiple valid keys for one user, exhaustion, and the absent-binding path.
 - Evidence: `apps/api/src/middleware/auth.ts`, `apps/api/src/middleware/rate-limit.ts`, and `apps/api/test/routes/rate-limit.test.ts`.
 - Status: Resolved
+
+### F-012 — Declared OAuth scopes must match verified runtime grants
+
+- Date: 2026-08-14
+- Context: SEC-009 MCP authorization.
+- Symptom: Tokens with missing, unknown, or undecodable scopes received read tools, while dynamic registration and consent did not share an explicit financial-scope contract.
+- Cause: Tool registration used a permissive fallback and scope text was decoded separately from the authenticated token verification boundary.
+- Correction: Declared `read` and `write` in the OAuth provider and resource metadata, defaulted omitted registrations to identity-only, derived grants only from issuer/audience/JWKS-verified payloads, and registered exact tool sets without a fallback.
+- Prevention: Define the same scope vocabulary at issuance, metadata, consent, verification, and capability registration; test omitted, malformed, OIDC-only, unknown, read-only, write-only, combined, and denied-tool cases. MCP tool-call denial is returned as an `isError` result envelope, not necessarily a top-level JSON-RPC error.
+- Evidence: MCP, OAuth metadata, and dynamic-registration regressions under `apps/api/test/`; dashboard consent production build.
+- Status: Resolved

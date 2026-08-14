@@ -1,4 +1,4 @@
-import { decodeJwt } from "jose";
+import { getOauthResourceClient } from "../lib/oauth-resource-client";
 
 const normalizeHeaders = (
   headers: Headers | Record<string, string | string[] | undefined> | undefined,
@@ -27,23 +27,9 @@ const normalizeHeaders = (
   return normalized;
 };
 
-/**
- * Extracts OAuth scopes from a JWT access token.
- * Returns null on decode failure (e.g. opaque token) so callers can enforce a
- * restrictive default (read-only) instead of granting all tools.
- */
-const extractScopesFromToken = (token: string): string[] | null => {
-  try {
-    const payload = decodeJwt(token);
-    if (typeof payload.scope === "string") {
-      return payload.scope.split(" ").filter(Boolean);
-    }
-    // Decoded but no scope claim → treat as no explicit scopes (read-only default)
-    return [];
-  } catch {
-    // Opaque token or decode error — scope unknown; callers must use restrictive default
-    return null;
-  }
+export const parseAuthenticatedScopes = (scope: unknown): string[] | null => {
+  if (typeof scope !== "string") return null;
+  return scope.split(/\s+/).filter(Boolean);
 };
 
 export const verifyMcpRequest = async (
@@ -60,26 +46,25 @@ export const verifyMcpRequest = async (
     throw new Error("missing authorization header");
   }
 
-  const userInfoResponse = await fetch(`${process.env.BACKEND_URL}/api/auth/oauth2/userinfo`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
-
-  if (!userInfoResponse.ok) {
+  let tokenPayload: Record<string, unknown>;
+  try {
+    tokenPayload = await getOauthResourceClient().verifyAccessToken(accessToken, {
+      jwksUrl: `${process.env.BACKEND_URL}/api/auth/jwks`,
+      verifyOptions: {
+        issuer: `${process.env.BACKEND_URL}/api/auth`,
+        audience: `${process.env.BACKEND_URL}/mcp`,
+      },
+    });
+  } catch {
     throw new Error("Unauthorized");
   }
 
-  const userInfo = (await userInfoResponse.json()) as { sub?: string } | null;
-  if (!userInfo?.sub) {
-    throw new Error("Unauthorized: access token missing subject.");
+  if (typeof tokenPayload.sub !== "string" || tokenPayload.sub.length === 0) {
+    throw new Error("Unauthorized");
   }
 
-  const scopes = extractScopesFromToken(accessToken);
-
   return {
-    userId: userInfo.sub,
-    scopes,
+    userId: tokenPayload.sub,
+    scopes: parseAuthenticatedScopes(tokenPayload.scope),
   };
 };

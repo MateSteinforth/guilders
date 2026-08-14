@@ -54,14 +54,14 @@ function OAuthConsentForm() {
   const scope = searchParams.get("scope") ?? "";
   const requestedScopes = scope.split(/\s+/).filter(Boolean);
 
-  const hasExplicitScopes = requestedScopes.includes("read") || requestedScopes.includes("write");
+  const readRequested = requestedScopes.includes("read");
+  const writeRequested = requestedScopes.includes("write");
+  const hasFinancialScopes = readRequested || writeRequested;
 
-  const [writeEnabled, setWriteEnabled] = useState(
-    hasExplicitScopes ? requestedScopes.includes("write") : true,
-  );
+  const [writeEnabled, setWriteEnabled] = useState(writeRequested);
 
   const buildGrantedScopes = (): string | undefined => {
-    if (!hasExplicitScopes) return undefined;
+    if (!hasFinancialScopes) return undefined;
     const granted: string[] = [];
     for (const s of requestedScopes) {
       if (s === "write" && !writeEnabled) continue;
@@ -194,17 +194,28 @@ function OAuthConsentForm() {
             </div>
 
             <div className="space-y-3">
-              {renderScopeGroup("read", { alwaysOn: true, checked: true })}
-              {renderScopeGroup("write", { checked: writeEnabled, onToggle: setWriteEnabled })}
+              {readRequested && renderScopeGroup("read", { alwaysOn: true, checked: true })}
+              {writeRequested &&
+                renderScopeGroup("write", {
+                  checked: writeEnabled,
+                  onToggle: setWriteEnabled,
+                })}
+              {!hasFinancialScopes && (
+                <div className="rounded-md border bg-muted/40 p-4 text-sm text-muted-foreground">
+                  This client requested identity access only and will receive no financial tools.
+                </div>
+              )}
             </div>
           </div>
 
           <div className="space-y-2">
-            {!writeEnabled && (
+            {writeRequested && !writeEnabled && (
               <div className="flex items-start gap-2 rounded-md border border-primary/20 bg-primary/5 p-3">
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
                 <p className="text-xs font-medium text-primary">
-                  Write access is disabled — the app will only be able to read your data.
+                  {readRequested
+                    ? "Write access is disabled — the app will only be able to read your data."
+                    : "Write access is disabled — the app will receive no financial tools."}
                 </p>
               </div>
             )}
