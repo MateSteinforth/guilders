@@ -71,3 +71,14 @@ Record reusable lessons from mistakes, regressions, environment problems, mislea
 - Prevention: With a temporary toolchain, invoke the absolute binary for every chained command or export a task-specific PATH in a script scope; report results per command.
 - Evidence: Full API tests and format check passed before exit 127; explicit reruns were used for the remaining gates.
 - Status: Resolved
+
+### F-006 — Provider mocks concealed an internal credential-log path
+
+- Date: 2026-08-14
+- Context: SEC-004 provider-response and registration redaction.
+- Symptom: Route tests proved generic registration responses but an independent review found the real SnapTrade adapter still logged and returned arbitrary SDK error text during auto-registration.
+- Cause: The negative route test mocked the provider boundary itself, so it could not observe provider-internal logs or propagation through `connect`.
+- Correction: Sanitized SnapTrade register/connect/refresh errors and connection-create propagation; added a credential sentinel at the mocked SDK client while exercising the real provider and both registration routes.
+- Prevention: For secret-redaction checks, inject sentinels at the lowest untrusted adapter and exercise every real propagation layer; a mock of the boundary under review cannot prove its internal logging behavior.
+- Evidence: Focused provider/route suites pass 19/19, API typecheck passes, and independent re-review found no remaining SEC-004 findings.
+- Status: Resolved

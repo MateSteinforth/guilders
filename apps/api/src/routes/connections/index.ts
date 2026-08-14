@@ -14,6 +14,7 @@ import { authPlugin } from "../../middleware/auth";
 import { getProvider } from "../../providers";
 import type { ProviderName } from "../../providers/types";
 import { errorSchema } from "../../utils/error";
+import { providerConnectionSchema } from "../provider-connection/types";
 import {
   connectionResultSchema,
   createConnectionSchema,
@@ -64,17 +65,21 @@ export const connectionsRoutes = new Elysia({
             provider: providerRecord.name,
             userId: user.id,
             institutionId: institutionRecord.id,
-            error: result.error,
           });
           return status(500, {
-            error: result.error || "Failed to create connection",
+            error: "Failed to create connection",
           });
         }
 
         return result.data;
-      } catch (error) {
+      } catch {
+        console.error("[Connections] create failed", {
+          provider: providerRecord.name,
+          userId: user.id,
+          institutionId: institutionRecord.id,
+        });
         return status(500, {
-          error: error instanceof Error ? error.message : "Failed to create connection",
+          error: "Failed to create connection",
         });
       }
     },
@@ -243,49 +248,66 @@ export const connectionsRoutes = new Elysia({
           console.error("[Connections] register failed", {
             provider: providerRecord.name,
             userId: user.id,
-            error: result.error,
           });
           return status(500, {
-            error: result.error || "Failed to register with provider",
+            error: "Failed to register with provider",
           });
         }
 
         const existing = await db.query.providerConnection.findFirst({
           where: { user_id: user.id, provider_id: providerId },
+          columns: { id: true },
         });
+        const publicFields = {
+          id: providerConnection.id,
+          created_at: providerConnection.created_at,
+          provider_id: providerConnection.provider_id,
+          updated_at: providerConnection.updated_at,
+        };
+        const [savedConnection] = existing
+          ? await db
+              .update(providerConnection)
+              .set({ secret: result.data.userSecret, updated_at: new Date() })
+              .where(eq(providerConnection.id, existing.id))
+              .returning(publicFields)
+          : await db
+              .insert(providerConnection)
+              .values({
+                user_id: user.id,
+                provider_id: providerId,
+                secret: result.data.userSecret,
+              })
+              .returning(publicFields);
 
-        if (existing) {
-          await db
-            .update(providerConnection)
-            .set({ secret: result.data.userSecret })
-            .where(eq(providerConnection.id, existing.id));
-        } else {
-          await db.insert(providerConnection).values({
-            user_id: user.id,
-            provider_id: providerId,
-            secret: result.data.userSecret,
+        if (!savedConnection) {
+          console.error("[Connections] register persistence failed", {
+            provider: providerRecord.name,
+            userId: user.id,
           });
+          return status(500, { error: "Failed to register with provider" });
         }
 
-        return { secret: result.data.userSecret };
-      } catch (error) {
-        return status(500, {
-          error: error instanceof Error ? error.message : "Failed to register provider",
+        return savedConnection;
+      } catch {
+        console.error("[Connections] register failed", {
+          provider: providerRecord.name,
+          userId: user.id,
         });
+        return status(500, { error: "Failed to register with provider" });
       }
     },
     {
       auth: true,
       body: providerOnlySchema,
       response: {
-        200: t.Object({ secret: t.String() }),
+        200: providerConnectionSchema,
         400: errorSchema,
         404: errorSchema,
         500: errorSchema,
       },
       detail: {
         summary: "Register provider user",
-        description: "Create or update provider user secret for the current user",
+        description: "Register the current user and return public connection metadata",
       },
     },
   )

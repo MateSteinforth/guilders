@@ -12,3 +12,9 @@ Open the generated section:
 - [/api-reference](/api-reference)
 
 Use this to explore request and response schemas, parameters, auth requirements, and interactive examples.
+
+## Provider connection response compatibility
+
+`ProviderConnection` responses expose only `id`, `provider_id`, `created_at`, and `updated_at`. Provider credentials and the authenticated `user_id` are server-managed and are not returned. `POST /api/connections/register` stores the upstream credential and returns the same public connection metadata.
+
+Clients written against the earlier beta response must stop reading `secret` or `user_id`; provider credentials cannot be recovered through the API.

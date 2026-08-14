@@ -20,7 +20,7 @@ Guilders centers around `Account` as the primary finance entity, and links synce
 - `Institution`
   - Bank/brokerage/exchange connected through a provider
 - `ProviderConnection`
-  - User-authenticated provider link, includes encrypted secrets
+  - User-authenticated provider link; credentials remain server-side and public API responses expose only connection metadata
 - `InstitutionConnection`
   - Per-institution connection state (including `broken`)
 

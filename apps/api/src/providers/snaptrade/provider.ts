@@ -16,42 +16,6 @@ import type {
 } from "../types";
 import { getSnapTradeClient } from "./client";
 
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) return error.message;
-
-  if (typeof error === "object" && error !== null) {
-    const maybeError = error as {
-      response?: {
-        status?: number;
-        data?: unknown;
-      };
-      message?: string;
-    };
-
-    const status = maybeError.response?.status;
-    const responseData = maybeError.response?.data;
-
-    if (typeof responseData === "string")
-      return status
-        ? `SnapTrade error ${status}: ${responseData}`
-        : `SnapTrade error: ${responseData}`;
-
-    if (
-      typeof responseData === "object" &&
-      responseData !== null &&
-      "message" in responseData &&
-      typeof (responseData as { message?: unknown }).message === "string"
-    ) {
-      const message = (responseData as { message: string }).message;
-      return status ? `SnapTrade error ${status}: ${message}` : `SnapTrade error: ${message}`;
-    }
-
-    if (maybeError.message) return maybeError.message;
-  }
-
-  return fallback;
-}
-
 export class SnapTradeProvider implements IProvider {
   readonly name: ProviderName = "SnapTrade";
   readonly enabled = true;
@@ -112,10 +76,9 @@ export class SnapTradeProvider implements IProvider {
           userSecret: response.data.userSecret,
         },
       };
-    } catch (error) {
-      const message = getErrorMessage(error, "Failed to register user");
-      console.error("[SnapTrade] registerUser failed", { userId, message });
-      return { success: false, error: message };
+    } catch {
+      console.error("[SnapTrade] registerUser failed", { userId });
+      return { success: false, error: "Failed to register user" };
     }
   }
 
@@ -209,16 +172,14 @@ export class SnapTradeProvider implements IProvider {
           type: "popup",
         },
       };
-    } catch (error) {
-      const message = getErrorMessage(error, "Failed to connect");
+    } catch {
       console.error("[SnapTrade] connect failed", {
         userId: params.userId,
         institutionId: params.institutionId,
-        message,
       });
       return {
         success: false,
-        error: message,
+        error: "Failed to connect",
       };
     }
   }
@@ -271,15 +232,13 @@ export class SnapTradeProvider implements IProvider {
           type: "popup",
         },
       };
-    } catch (error) {
-      const message = getErrorMessage(error, "Failed to refresh SnapTrade connection");
+    } catch {
       console.error("[SnapTrade] refreshConnection failed", {
         connectionId,
-        message,
       });
       return {
         success: false,
-        error: message,
+        error: "Failed to refresh SnapTrade connection",
       };
     }
   }

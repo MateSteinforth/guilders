@@ -4,6 +4,7 @@ const providerMocks = vi.hoisted(() => ({
   getProvider: vi.fn(),
   reconnect: vi.fn(),
   refreshConnection: vi.fn(),
+  registerUser: vi.fn(),
 }));
 
 vi.mock("../../src/providers", () => ({
@@ -23,11 +24,22 @@ import {
 } from "../../src/lib/connection-ownership";
 import { createDb } from "../../src/lib/db";
 import { syncConnectionData } from "../../src/lib/sync-connection-data";
-import { authedFetch, resetTestDb, signUpTestUser, uniqueTestEmail } from "../helpers";
+import { authedFetch, resetTestDb, selfFetch, signUpTestUser, uniqueTestEmail } from "../helpers";
 
 function insertedId(row: { id: number } | undefined): number {
   if (!row) throw new Error("Expected fixture insert to return an id");
   return row.id;
+}
+
+function expectPublicProviderConnection(
+  value: Record<string, unknown>,
+  expected: { id: number; providerId: number },
+): void {
+  expect(Object.keys(value).toSorted()).toEqual(["created_at", "id", "provider_id", "updated_at"]);
+  expect(value.id).toBe(expected.id);
+  expect(value.provider_id).toBe(expected.providerId);
+  expect(value.created_at).toEqual(expect.any(String));
+  expect(value.updated_at).toEqual(expect.any(String));
 }
 
 describe("Connection ownership", () => {
@@ -39,6 +51,8 @@ describe("Connection ownership", () => {
   let tellerInstitutionId: number;
   let alternateTellerInstitutionId: number;
   let snapTradeInstitutionId: number;
+  let ownerProviderConnectionId: number;
+  let foreignProviderConnectionId: number;
   let ownedInstitutionConnectionId: number;
   let foreignInstitutionConnectionId: number;
   let mismatchedInstitutionConnectionId: number;
@@ -97,8 +111,8 @@ describe("Connection ownership", () => {
         { provider_id: snapTradeProviderId, user_id: userB, secret: "foreign-secret" },
       ])
       .returning({ id: providerConnection.id });
-    const ownerProviderConnectionId = insertedId(ownerProviderConnection);
-    const foreignProviderConnectionId = insertedId(foreignProviderConnection);
+    ownerProviderConnectionId = insertedId(ownerProviderConnection);
+    foreignProviderConnectionId = insertedId(foreignProviderConnection);
 
     const [ownedConnection, foreignConnection, mismatchedConnection] = await db
       .insert(institutionConnection)
@@ -157,6 +171,7 @@ describe("Connection ownership", () => {
     providerMocks.getProvider.mockReset();
     providerMocks.reconnect.mockReset();
     providerMocks.refreshConnection.mockReset();
+    providerMocks.registerUser.mockReset();
     providerMocks.reconnect.mockResolvedValue({
       success: true,
       data: { redirectURI: "https://provider.test/reconnect", type: "popup" },
@@ -165,14 +180,165 @@ describe("Connection ownership", () => {
       success: true,
       data: { redirectURI: "https://provider.test/refresh", type: "popup" },
     });
+    providerMocks.registerUser.mockResolvedValue({
+      success: true,
+      data: { userId: userA, userSecret: "rotated-owner-secret" },
+    });
     providerMocks.getProvider.mockReturnValue({
       reconnect: providerMocks.reconnect,
       refreshConnection: providerMocks.refreshConnection,
+      registerUser: providerMocks.registerUser,
     });
   });
 
   afterAll(async () => {
     await resetTestDb();
+  });
+
+  it("returns only explicit public provider-connection fields", async () => {
+    const listResponse = await authedFetch("/api/provider-connection", tokenA);
+    expect(listResponse.status).toBe(200);
+    const list = (await listResponse.json()) as Array<Record<string, unknown>>;
+    expect(list).toHaveLength(1);
+    expectPublicProviderConnection(list[0]!, {
+      id: ownerProviderConnectionId,
+      providerId: tellerProviderId,
+    });
+
+    const detailResponse = await authedFetch(
+      `/api/provider-connection/${ownerProviderConnectionId}`,
+      tokenA,
+    );
+    expect(detailResponse.status).toBe(200);
+    expectPublicProviderConnection((await detailResponse.json()) as Record<string, unknown>, {
+      id: ownerProviderConnectionId,
+      providerId: tellerProviderId,
+    });
+
+    const foreignResponse = await authedFetch(
+      `/api/provider-connection/${foreignProviderConnectionId}`,
+      tokenA,
+    );
+    expect(foreignResponse.status).toBe(404);
+  });
+
+  it("redacts nested provider credentials from institution connections", async () => {
+    const listResponse = await authedFetch("/api/institution-connection", tokenA);
+    expect(listResponse.status).toBe(200);
+    const list = (await listResponse.json()) as Array<Record<string, unknown>>;
+    expect(list.some((item) => item.id === foreignInstitutionConnectionId)).toBe(false);
+    const owned = list.find((item) => item.id === ownedInstitutionConnectionId);
+    expect(owned).toBeDefined();
+    expectPublicProviderConnection(owned!.provider_connection as Record<string, unknown>, {
+      id: ownerProviderConnectionId,
+      providerId: tellerProviderId,
+    });
+
+    const detailResponse = await authedFetch(
+      `/api/institution-connection/${ownedInstitutionConnectionId}`,
+      tokenA,
+    );
+    expect(detailResponse.status).toBe(200);
+    const detail = (await detailResponse.json()) as Record<string, unknown>;
+    expectPublicProviderConnection(detail.provider_connection as Record<string, unknown>, {
+      id: ownerProviderConnectionId,
+      providerId: tellerProviderId,
+    });
+
+    const foreignResponse = await authedFetch(
+      `/api/institution-connection/${foreignInstitutionConnectionId}`,
+      tokenA,
+    );
+    expect(foreignResponse.status).toBe(404);
+  });
+
+  it("stores registration credentials while returning only public metadata", async () => {
+    const response = await authedFetch("/api/connections/register", tokenA, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider_id: String(tellerProviderId) }),
+    });
+
+    expect(response.status).toBe(200);
+    expectPublicProviderConnection((await response.json()) as Record<string, unknown>, {
+      id: ownerProviderConnectionId,
+      providerId: tellerProviderId,
+    });
+    const stored = await createDb().query.providerConnection.findFirst({
+      where: { id: ownerProviderConnectionId },
+    });
+    expect(stored?.secret).toBe("rotated-owner-secret");
+
+    const createResponse = await authedFetch("/api/connections/register", tokenA, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider_id: String(snapTradeProviderId) }),
+    });
+    expect(createResponse.status).toBe(200);
+    const created = (await createResponse.json()) as Record<string, unknown>;
+    expect(created.id).toEqual(expect.any(Number));
+    expectPublicProviderConnection(created, {
+      id: created.id as number,
+      providerId: snapTradeProviderId,
+    });
+    const inserted = await createDb().query.providerConnection.findFirst({
+      where: { user_id: userA, provider_id: snapTradeProviderId },
+    });
+    expect(inserted?.id).toBe(created.id);
+    expect(inserted?.secret).toBe("rotated-owner-secret");
+  });
+
+  it("does not echo or log upstream registration credentials on failure", async () => {
+    const credentialSentinel = "upstream-secret-sentinel";
+    providerMocks.registerUser.mockResolvedValueOnce({
+      success: false,
+      error: `provider rejected ${credentialSentinel}`,
+    });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      const response = await authedFetch("/api/connections/register", tokenA, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider_id: String(tellerProviderId) }),
+      });
+
+      expect(response.status).toBe(500);
+      expect(await response.text()).not.toContain(credentialSentinel);
+      expect(JSON.stringify(consoleError.mock.calls)).not.toContain(credentialSentinel);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("omits provider credentials from OpenAPI contracts", async () => {
+    const response = await selfFetch("/openapi/json");
+    expect(response.status).toBe(200);
+    const spec = (await response.json()) as {
+      components?: { schemas?: Record<string, unknown> };
+      paths?: Record<string, unknown>;
+    };
+    const providerSchema = spec.components?.schemas?.ProviderConnection as
+      | { properties?: Record<string, unknown> }
+      | undefined;
+
+    expect(Object.keys(providerSchema?.properties ?? {}).toSorted()).toEqual([
+      "created_at",
+      "id",
+      "provider_id",
+      "updated_at",
+    ]);
+    const publicContracts = {
+      providerSchema,
+      registration: spec.paths?.["/api/connections/register"],
+      providerConnections: spec.paths?.["/api/provider-connection"],
+      providerConnection: spec.paths?.["/api/provider-connection/{id}"],
+      institutionConnections: spec.paths?.["/api/institution-connection"],
+      institutionConnection: spec.paths?.["/api/institution-connection/{id}"],
+    };
+    const serializedContracts = JSON.stringify(publicContracts);
+    expect(serializedContracts).not.toContain('"secret":');
+    expect(serializedContracts).not.toContain('"user_id":');
   });
 
   it("rejects create when the institution does not belong to the requested provider", async () => {

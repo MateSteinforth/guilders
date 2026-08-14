@@ -10,17 +10,6 @@ None.
 
 ## Ready — ordered
 
-### SEC-004 — Remove provider credentials from API responses (P0)
-
-- Outcome: Provider credentials never cross the backend/browser boundary through responses or generated API types.
-- Current gap: Provider-connection GET serializes rows containing `secret`; `/connections/register` returns an upstream secret.
-- Sources: provider-connection/connection routes and types, dashboard consumers, OpenAPI.
-- Acceptance: Explicit redacted DTOs/selects; registration returns non-secret metadata; bodies, OpenAPI, Eden types, and logs omit secrets; regression tests pass.
-- Dependencies: None.
-- Verification: Focused route tests, API/dashboard typechecks, dashboard build, lint/format.
-- Documentation: Credential flow.
-- Review: Independent security and external-API compatibility review.
-
 ### SEC-005 — Make provider authorization state short-lived and single-use (P0)
 
 - Outcome: Callbacks complete only the correct unexpired user/session/provider/institution/operation attempt.
@@ -373,6 +362,16 @@ Detailed proposed behavior for all `MM-*` work is preserved in `docs/MONEYMONEY_
 - Review: Human product, legal/privacy, and security approval.
 
 ## Done
+
+### SEC-004 — Remove provider credentials from API responses (P0)
+
+- Outcome: Provider credentials stay server-side; public provider-connection responses expose only connection ID, provider ID, and timestamps.
+- Sources changed: Provider/institution connection DTOs and explicit selects; connection registration/create routes; SnapTrade error handling; route/provider regressions; API compatibility, architecture, model, and task records.
+- Acceptance evidence: Direct and nested connection handlers never materialize secret/user fields; registration update and insert persist the credential but return exact public metadata; OpenAPI and exported types omit `secret`/`user_id`; credential sentinels cannot reach direct registration, auto-registration response bodies, or logs; failed registration persists no credential row; ownership filters remain fail closed.
+- Dependencies: None. At-rest encryption and key rotation remain separate human-reviewed work under `SEC-007`.
+- Verification: Focused connection/provider suites 19/19; full API suite 16 files and 101/101 tests; API typecheck passed; dashboard build passed; docs typecheck/build passed; root format check and lint passed; `git diff --check` passed. Dashboard standalone typecheck still has its documented pre-existing Cloudflare/router/chart/query baseline failures and produced no SEC-004-specific provider DTO error.
+- Documentation: Updated credential flow and plaintext-at-rest seam in `docs/ARCHITECTURE.md`; corrected the model claim; added the exact breaking response shape and migration note to the API reference; recorded the misleading provider-mock lesson in `FAILURES.md`.
+- Review: Independent security/external-API review found one medium upstream-error propagation path; after provider-level sentinel coverage and sanitization, final re-review found no remaining findings. Removing `secret` and `user_id`, and changing `/connections/register`, are intentional beta API breaks documented for external clients.
 
 ### SEC-003 — Enforce connection ownership through sync and reconnect (P0)
 

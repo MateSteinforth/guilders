@@ -2,7 +2,7 @@ import { t } from "elysia";
 
 import type { InstitutionConnection as DbInstitutionConnection } from "../../db/schema/institution-connections";
 import type { Institution } from "../../db/schema/institutions";
-import type { ProviderConnection } from "../../db/schema/provider-connections";
+import { providerConnectionSchema, type ProviderConnection } from "../provider-connection/types";
 
 export const institutionConnectionWithRelationsSchema = t.Object({
   id: t.Number(),
@@ -18,14 +18,7 @@ export const institutionConnectionWithRelationsSchema = t.Object({
     country: t.Union([t.String(), t.Null()]),
     enabled: t.Boolean(),
   }),
-  provider_connection: t.Union([
-    t.Object({
-      id: t.Number(),
-      provider_id: t.Number(),
-      user_id: t.String(),
-    }),
-    t.Null(),
-  ]),
+  provider_connection: t.Union([providerConnectionSchema, t.Null()]),
 });
 
 export const institutionConnectionIdParamSchema = t.Object({

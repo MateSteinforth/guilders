@@ -52,6 +52,7 @@ user --> provider_connection --> institution_connection --> account --> transact
 - Transactions and balance snapshots belong to accounts. Categories and merchants are user-owned transaction metadata.
 - Conversations, document metadata, webhook registrations, auth/OAuth state, and provider connections are directly user-scoped. Institution-connection ownership is derived through its provider connection.
 - Connection create/reconnect/refresh and sync resolve an exact owned chain before provider calls. The shared resolver requires account ownership, provider-connection ownership, and agreement between the institution and provider; provider transaction fetches are also bound to the exact local account, user, and institution connection.
+- Provider registration stores upstream credentials only in `provider_connection`. Public provider-connection and nested institution-connection DTOs expose only connection ID, provider ID, and timestamps; their handlers select only those public columns. Registration and SnapTrade connection errors discard arbitrary upstream text before logs or API responses.
 - Document blobs live in the per-user `USER_BUCKET` R2 binding.
 - Currency, rate, country, provider, and institution tables are shared reference data.
 
@@ -99,7 +100,7 @@ API deploy runs migrations before Worker deploy. Dashboard, docs, and website de
 ## Known seams and limitations
 
 - `SEC-*` in `TASKS.md` tracks vulnerable dependencies, connection ownership/credential exposure, replayable provider state, permissive CORS/scope behavior, rate-limit bypass, SSRF, document hardening, and AI mutation policy.
-- Provider secrets are plaintext `varchar` despite documentation calling them encrypted.
+- Provider secrets are plaintext `varchar`; encryption and rotation remain proposed under `SEC-007`.
 - Database foreign keys do not yet enforce that an account owner matches the linked provider-connection owner or that an institution connection's institution and provider connection share a provider. Application queries fail closed on either mismatch; `SEC-017` stages a preflight data audit and composite database constraint design before rollout.
 - User webhooks deliver directly under `waitUntil`, not the retrying provider-event queue.
 - Self-hosting automation provisions PostgreSQL only, not the full stack.

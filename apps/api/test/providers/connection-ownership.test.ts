@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 const clientMocks = vi.hoisted(() => ({
   enableBankingGetAccountTransactions: vi.fn(),
+  snapTradeRegisterUser: vi.fn(),
   tellerListAllTransactions: vi.fn(),
 }));
 
@@ -15,6 +16,14 @@ vi.mock("../../src/providers/teller/client", () => ({
   listAllTransactions: clientMocks.tellerListAllTransactions,
 }));
 
+vi.mock("../../src/providers/snaptrade/client", () => ({
+  getSnapTradeClient: () => ({
+    authentication: {
+      registerSnapTradeUser: clientMocks.snapTradeRegisterUser,
+    },
+  }),
+}));
+
 import { account } from "../../src/db/schema/accounts";
 import { AccountSubtypeEnum, AccountTypeEnum } from "../../src/db/schema/enums";
 import { institutionConnection } from "../../src/db/schema/institution-connections";
@@ -23,8 +32,9 @@ import { providerConnection } from "../../src/db/schema/provider-connections";
 import { provider } from "../../src/db/schema/providers";
 import { createDb } from "../../src/lib/db";
 import { EnableBankingProvider } from "../../src/providers/enablebanking/provider";
+import { SnapTradeProvider } from "../../src/providers/snaptrade/provider";
 import { TellerProvider } from "../../src/providers/teller/provider";
-import { resetTestDb, signUpTestUser, uniqueTestEmail } from "../helpers";
+import { authedFetch, resetTestDb, signUpTestUser, uniqueTestEmail } from "../helpers";
 
 function insertedId(row: { id: number } | undefined): number {
   if (!row) throw new Error("Expected fixture insert to return an id");
@@ -33,6 +43,7 @@ function insertedId(row: { id: number } | undefined): number {
 
 describe("Provider transaction account ownership", () => {
   let userA: string;
+  let tokenA: string;
   let userB: string;
   let ownerTellerConnectionId: number;
   let foreignTellerConnectionId: number;
@@ -42,6 +53,8 @@ describe("Provider transaction account ownership", () => {
   let foreignTellerAccountId: number;
   let ownerEnableBankingAccountId: number;
   let foreignEnableBankingAccountId: number;
+  let snapTradeProviderId: number;
+  let snapTradeInstitutionId: number;
   let previousEnableBankingClientId: string | undefined;
   let previousEnableBankingPrivateKey: string | undefined;
 
@@ -53,21 +66,24 @@ describe("Provider transaction account ownership", () => {
 
     const firstUser = await signUpTestUser(uniqueTestEmail("provider-owner"));
     const secondUser = await signUpTestUser(uniqueTestEmail("provider-foreign"));
+    tokenA = firstUser.token;
     userA = firstUser.userId;
     userB = secondUser.userId;
 
     const db = createDb();
-    const [tellerProvider, enableBankingProvider] = await db
+    const [tellerProvider, enableBankingProvider, snapTradeProvider] = await db
       .insert(provider)
       .values([
         { name: "Teller", logo_url: "https://example.test/teller.svg" },
         { name: "EnableBanking", logo_url: "https://example.test/enablebanking.svg" },
+        { name: "SnapTrade", logo_url: "https://example.test/snaptrade.svg" },
       ])
       .returning({ id: provider.id });
     const tellerProviderId = insertedId(tellerProvider);
     const enableBankingProviderId = insertedId(enableBankingProvider);
+    snapTradeProviderId = insertedId(snapTradeProvider);
 
-    const [tellerInstitution, enableBankingInstitution] = await db
+    const [tellerInstitution, enableBankingInstitution, snapTradeInstitution] = await db
       .insert(institution)
       .values([
         {
@@ -82,10 +98,17 @@ describe("Provider transaction account ownership", () => {
           provider_id: enableBankingProviderId,
           provider_institution_id: "enablebanking-test-bank",
         },
+        {
+          name: "SnapTrade Test Brokerage",
+          logo_url: "https://example.test/snaptrade-brokerage.svg",
+          provider_id: snapTradeProviderId,
+          provider_institution_id: "snaptrade-test-brokerage",
+        },
       ])
       .returning({ id: institution.id });
     const tellerInstitutionId = insertedId(tellerInstitution);
     const enableBankingInstitutionId = insertedId(enableBankingInstitution);
+    snapTradeInstitutionId = insertedId(snapTradeInstitution);
 
     const [ownerTellerProviderConnection, foreignTellerProviderConnection] = await db
       .insert(providerConnection)
@@ -193,6 +216,7 @@ describe("Provider transaction account ownership", () => {
   beforeEach(() => {
     clientMocks.tellerListAllTransactions.mockReset();
     clientMocks.enableBankingGetAccountTransactions.mockReset();
+    clientMocks.snapTradeRegisterUser.mockReset();
   });
 
   afterAll(async () => {
@@ -207,6 +231,48 @@ describe("Provider transaction account ownership", () => {
       process.env.ENABLEBANKING_CLIENT_PRIVATE_KEY = previousEnableBankingPrivateKey;
     }
     await resetTestDb();
+  });
+
+  it("sanitizes SnapTrade registration errors at provider and API boundaries", async () => {
+    const credentialSentinel = "snaptrade-registration-secret-sentinel";
+    clientMocks.snapTradeRegisterUser.mockRejectedValue(
+      new Error(`SDK rejected credential ${credentialSentinel}`),
+    );
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      const directResult = await new SnapTradeProvider().registerUser(userA);
+      expect(directResult).toEqual({ success: false, error: "Failed to register user" });
+
+      const registerResponse = await authedFetch("/api/connections/register", tokenA, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider_id: String(snapTradeProviderId) }),
+      });
+      expect(registerResponse.status).toBe(500);
+      expect(await registerResponse.json()).toEqual({
+        error: "Failed to register with provider",
+      });
+
+      const connectResponse = await authedFetch("/api/connections", tokenA, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider_id: String(snapTradeProviderId),
+          institution_id: String(snapTradeInstitutionId),
+        }),
+      });
+      expect(connectResponse.status).toBe(500);
+      expect(await connectResponse.json()).toEqual({ error: "Failed to create connection" });
+
+      expect(JSON.stringify(consoleError.mock.calls)).not.toContain(credentialSentinel);
+      const stored = await createDb().query.providerConnection.findFirst({
+        where: { user_id: userA, provider_id: snapTradeProviderId },
+      });
+      expect(stored).toBeUndefined();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("binds Teller duplicate provider IDs to the exact owned local account", async () => {

@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Elysia, status, t } from "elysia";
 
 import {
@@ -28,43 +28,36 @@ export const institutionConnectionRoutes = new Elysia({
   .get(
     "",
     async ({ user, db }) => {
-      // First get user's provider connections
-      const userProviderConnections = await db.query.providerConnection.findMany({
-        where: {
-          user_id: user.id,
-        },
-      });
-
-      const providerConnectionIds = userProviderConnections.map((pc) => pc.id);
-
-      if (providerConnectionIds.length === 0) {
-        return [];
-      }
-
-      // Get institution connections for these provider connections
       const connections = await db
         .select({
-          institutionConnection: institutionConnection,
-          institution: institution,
-          provider_connection: providerConnection,
+          institutionConnection,
+          institution,
+          provider_connection: {
+            id: providerConnection.id,
+            created_at: providerConnection.created_at,
+            provider_id: providerConnection.provider_id,
+            updated_at: providerConnection.updated_at,
+          },
         })
         .from(institutionConnection)
         .innerJoin(institution, eq(institutionConnection.institution_id, institution.id))
-        .leftJoin(
+        .innerJoin(
           providerConnection,
-          eq(institutionConnection.provider_connection_id, providerConnection.id),
-        )
-        .where(inArray(institutionConnection.provider_connection_id, providerConnectionIds));
+          and(
+            eq(institutionConnection.provider_connection_id, providerConnection.id),
+            eq(providerConnection.user_id, user.id),
+          ),
+        );
 
-      return connections.map((c) => ({
-        id: c.institutionConnection.id,
-        institution_id: c.institutionConnection.institution_id,
-        provider_connection_id: c.institutionConnection.provider_connection_id,
-        connection_id: c.institutionConnection.connection_id,
-        broken: c.institutionConnection.broken,
-        created_at: c.institutionConnection.created_at,
-        institution: c.institution,
-        provider_connection: c.provider_connection,
+      return connections.map((connection) => ({
+        id: connection.institutionConnection.id,
+        institution_id: connection.institutionConnection.institution_id,
+        provider_connection_id: connection.institutionConnection.provider_connection_id,
+        connection_id: connection.institutionConnection.connection_id,
+        broken: connection.institutionConnection.broken,
+        created_at: connection.institutionConnection.created_at,
+        institution: connection.institution,
+        provider_connection: connection.provider_connection,
       }));
     },
     {
@@ -80,54 +73,41 @@ export const institutionConnectionRoutes = new Elysia({
   .get(
     "/:id",
     async ({ params, user, db }) => {
-      // First get user's provider connections
-      const userProviderConnections = await db.query.providerConnection.findMany({
-        where: {
-          user_id: user.id,
-        },
-      });
-
-      const providerConnectionIds = userProviderConnections.map((pc) => pc.id);
-
-      if (providerConnectionIds.length === 0) {
-        return status(404, { error: "Institution connection not found" });
-      }
-
-      // Get specific institution connection
-      const result = await db
+      const [result] = await db
         .select({
-          institutionConnection: institutionConnection,
-          institution: institution,
-          provider_connection: providerConnection,
+          institutionConnection,
+          institution,
+          provider_connection: {
+            id: providerConnection.id,
+            created_at: providerConnection.created_at,
+            provider_id: providerConnection.provider_id,
+            updated_at: providerConnection.updated_at,
+          },
         })
         .from(institutionConnection)
         .innerJoin(institution, eq(institutionConnection.institution_id, institution.id))
-        .leftJoin(
+        .innerJoin(
           providerConnection,
-          eq(institutionConnection.provider_connection_id, providerConnection.id),
-        )
-        .where(
           and(
-            eq(institutionConnection.id, params.id),
-            inArray(institutionConnection.provider_connection_id, providerConnectionIds),
+            eq(institutionConnection.provider_connection_id, providerConnection.id),
+            eq(providerConnection.user_id, user.id),
           ),
-        );
+        )
+        .where(eq(institutionConnection.id, params.id));
 
-      if (result.length === 0 || !result[0]) {
+      if (!result) {
         return status(404, { error: "Institution connection not found" });
       }
 
-      const c = result[0];
-
       return {
-        id: c.institutionConnection.id,
-        institution_id: c.institutionConnection.institution_id,
-        provider_connection_id: c.institutionConnection.provider_connection_id,
-        connection_id: c.institutionConnection.connection_id,
-        broken: c.institutionConnection.broken,
-        created_at: c.institutionConnection.created_at,
-        institution: c.institution,
-        provider_connection: c.provider_connection,
+        id: result.institutionConnection.id,
+        institution_id: result.institutionConnection.institution_id,
+        provider_connection_id: result.institutionConnection.provider_connection_id,
+        connection_id: result.institutionConnection.connection_id,
+        broken: result.institutionConnection.broken,
+        created_at: result.institutionConnection.created_at,
+        institution: result.institution,
+        provider_connection: result.provider_connection,
       };
     },
     {

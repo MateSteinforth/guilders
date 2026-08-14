@@ -1,9 +1,12 @@
 import { Elysia, status, t } from "elysia";
 
-import { selectProviderConnectionSchema } from "../../db/schema/provider-connections";
 import { authPlugin } from "../../middleware/auth";
 import { errorSchema } from "../../utils/error";
-import { providerConnectionIdParamSchema } from "./types";
+import {
+  providerConnectionIdParamSchema,
+  providerConnectionSchema,
+  publicProviderConnectionColumns,
+} from "./types";
 
 export const providerConnectionRoutes = new Elysia({
   prefix: "/provider-connection",
@@ -14,7 +17,7 @@ export const providerConnectionRoutes = new Elysia({
 })
   .use(authPlugin)
   .model({
-    ProviderConnection: selectProviderConnectionSchema,
+    ProviderConnection: providerConnectionSchema,
   })
   .get(
     "",
@@ -23,6 +26,7 @@ export const providerConnectionRoutes = new Elysia({
         where: {
           user_id: user.id,
         },
+        columns: publicProviderConnectionColumns,
       });
     },
     {
@@ -42,6 +46,7 @@ export const providerConnectionRoutes = new Elysia({
           id: params.id,
           user_id: user.id,
         },
+        columns: publicProviderConnectionColumns,
       });
 
       if (!result) {
