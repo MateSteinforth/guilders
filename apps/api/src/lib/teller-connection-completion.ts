@@ -97,6 +97,8 @@ export async function completeTellerConnection(
         .values({
           institution_id: state.institution_id,
           provider_connection_id: savedProviderConnection.id,
+          provider_id: state.provider_id,
+          user_id: state.user_id,
           connection_id: input.enrollmentId,
         })
         .returning();

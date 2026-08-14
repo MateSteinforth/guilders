@@ -48,6 +48,14 @@ export const accountRoutes = new Elysia({
         },
         with: {
           institutionConnection: {
+            columns: {
+              broken: true,
+              connection_id: true,
+              created_at: true,
+              id: true,
+              institution_id: true,
+              provider_connection_id: true,
+            },
             with: {
               institution: {
                 with: {
@@ -127,6 +135,14 @@ export const accountRoutes = new Elysia({
         },
         with: {
           institutionConnection: {
+            columns: {
+              broken: true,
+              connection_id: true,
+              created_at: true,
+              id: true,
+              institution_id: true,
+              provider_connection_id: true,
+            },
             with: {
               institution: {
                 with: {

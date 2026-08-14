@@ -38,6 +38,7 @@ export const institution = pgTable(
       table.provider_id,
       table.provider_institution_id,
     ),
+    uniqueIndex("institution_id_provider_unique_idx").on(table.id, table.provider_id),
   ],
 );
 

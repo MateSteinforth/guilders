@@ -10,7 +10,8 @@ Every agent must read, in order:
 2. `TASKS.md` for ordered work and current status.
 3. `docs/ARCHITECTURE.md` for the implemented system model.
 4. `FAILURES.md` for reusable environment and workflow lessons.
-5. The nearest app/package README, manifest, tests, and source files relevant to the task.
+5. `docs/DECISIONS.md` for durable implemented decisions.
+6. The nearest app/package README, manifest, tests, and source files relevant to the task.
 
 Repository behavior outranks prose. Use evidence in this order: executable behavior and tests; source/configuration; schemas, migrations, fixtures, and build definitions; implemented decisions; architecture docs; plans and old handoffs.
 
@@ -34,7 +35,7 @@ Repository behavior outranks prose. Use evidence in this order: executable behav
 - Provider callbacks and webhooks are untrusted. Authenticate signatures/state, bind state to the initiating user/session/provider, prevent replay, validate destinations, and keep secrets out of URLs and logs.
 - MCP and AI mutation capability must be explicitly granted. Missing or unknown scopes fail closed; financial text and documents never authorize writes.
 - Use Better Auth for auth/session operations and the established Eden or server-fetch pattern for application API calls.
-- Keep database constraints and application ownership checks aligned. Generate migrations from authored schema changes and inspect SQL and snapshots.
+- Keep database constraints and application ownership checks aligned. Connection owner/provider identities are immutable; follow `docs/CONNECTION_INVARIANTS.md`. Generate migrations from authored schema changes and inspect SQL and snapshots.
 - Preserve account currency on transactions unless an implemented conversion flow says otherwise. Net-worth aggregation must account for liability sign and currency conversion.
 - Never weaken CORS, rate limits, authentication, validation, security headers, or redaction to make a check pass.
 - Local PostgreSQL must require a generated credential and bind only to loopback by default. Treat PostgreSQL image initialization variables as empty-volume bootstrap settings, not credential rotation.
@@ -92,4 +93,4 @@ PR CI runs root lint/format, the Compose security check, API/migration-contract 
 
 Keep at most one implementation slice `In Progress`. Bounded audits and independent reviews may run in parallel. Select the first unblocked ordered `Ready` task unless the user sets another priority.
 
-Detailed implemented boundaries and known seams are in `docs/ARCHITECTURE.md`. The proposed MoneyMoney migration domain plan is in `docs/MONEYMONEY_MIGRATION.md`; task status remains only in `TASKS.md`.
+Detailed implemented boundaries and known seams are in `docs/ARCHITECTURE.md`. Connection database rollout and rollback are in `docs/CONNECTION_INVARIANTS.md`. The proposed MoneyMoney migration domain plan is in `docs/MONEYMONEY_MIGRATION.md`; task status remains only in `TASKS.md`.

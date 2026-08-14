@@ -10,17 +10,6 @@ None.
 
 ## Ready — ordered
 
-### SEC-017 — Enforce connection ownership and provider consistency in PostgreSQL (P1)
-
-- Outcome: PostgreSQL rejects cross-user account-to-connection links and institution/provider mismatches even if an application writer is defective.
-- Current gap: Ownership and provider consistency are normalized across `account`, `institution_connection`, `provider_connection`, and `institution`; ordinary foreign keys cannot enforce the transitive relationships without a deliberate schema design.
-- Sources: Connection/account/provider/institution schemas, production migration workflow, `apps/api/src/lib/connection-ownership.ts`, generated migrations.
-- Acceptance: Select the smallest maintainable composite-key or constraint design; add a read-only preflight query that reports every inconsistent row and blocks rollout when any exist; backfill safely; add authored schema constraints and generated migration; prove invalid inserts/updates fail while valid callbacks, sync, deletion, and cascades still work.
-- Dependencies: SEC-003 application enforcement must be deployed first; production data audit and rollback plan required before migration.
-- Verification: Preflight query fixtures, migration SQL/snapshot review, PGlite constraint tests, full API checks, staged-production audit procedure.
-- Documentation: Persistence keys, invariant, rollout, and rollback procedure.
-- Review: Independent security and DB-migration review; human production rollout approval.
-
 ### SEC-008 — Close mixed-credential rate-limit bypass (P1)
 
 - Outcome: Stable verified-principal limiting regardless of forged extra auth headers.
@@ -121,6 +110,17 @@ None.
 - Review: Operational review.
 
 ## Human Review
+
+### SEC-017 — Enforce connection ownership and provider consistency in PostgreSQL (P1)
+
+- Outcome: PostgreSQL rejects cross-user account-to-connection links and institution/provider mismatches even if an application writer is defective.
+- Automated status: Implemented but not deployed. `institution_connection` has immutable owner/provider shadows; composite foreign keys bind it to the exact provider connection and institution, while a composite account foreign key enforces the account owner. An insert trigger independently validates/derives identity and preserves the previous Worker's insert shape during migrate-before-deploy.
+- Sources changed: Connection/account/provider/institution schemas and generated migration/snapshot; Teller, EnableBanking, and SnapTrade writers; explicit public relation DTOs; preflight and database tests; architecture, decision, failure, and rollout records.
+- Acceptance evidence: The preflight reports every inconsistent row by internal row IDs and exits nonzero; dirty migration rolls back both shadows; clean populated legacy rows backfill; old/new insert shapes work; provider, owner, account-link, and identity updates fail with PostgreSQL SQLSTATEs; manual accounts remain valid; connection deletion cascades linked accounts but not manual accounts; SnapTrade and callback/completion writers persist exact shadows; public runtime and OpenAPI DTOs exclude internal identity.
+- Verification: SEC-017 database suite 7/7 and latest database/route focused suite 24/24 passed; complete API suite 21 files and 127/127 tests passed before the final explicit OpenAPI-model correction, which its focused route regression then passed; API typecheck, dashboard production build, root lint/format, and `git diff --check` passed.
+- Documentation: `docs/CONNECTION_INVARIANTS.md` records preflight, invariant, maintenance-window rollout, smoke checks, and approved rollback; `DEC-001` records immutable identity and migrate-before-deploy compatibility; F-010 records the reusable deployment-order lesson.
+- Independent review: Constraint, migration order, trigger, backfill, dual-write, cascade/update, and runtime redaction design passed review. The reviewer found a raw OpenAPI component leak and overly detailed preflight identity output; both were corrected with exact contract coverage and minimized row-only reporting. Final re-review found no remaining findings and independently passed the 24/24 focused suite and diff check.
+- Human review required: Confirm SEC-003 is deployed; run the restricted production preflight with zero violations; prove backup/restore; measure affected tables and approve a maintenance/lock budget for transactional unique-index creation; exercise the exact migration and provider/account flows on real PostgreSQL staging. Do not deploy the migration or mark Done until these approvals and checks are recorded.
 
 ### MM-001 — Define and test the MoneyMoney migration contract (P0)
 

@@ -18,11 +18,7 @@ import { institutionConnection } from "../../src/db/schema/institution-connectio
 import { institution } from "../../src/db/schema/institutions";
 import { providerConnection } from "../../src/db/schema/provider-connections";
 import { provider } from "../../src/db/schema/providers";
-import {
-  ConnectionOwnershipError,
-  findOwnedInstitutionConnection,
-  findOwnedSyncedAccount,
-} from "../../src/lib/connection-ownership";
+import { ConnectionOwnershipError } from "../../src/lib/connection-ownership";
 import { createDb } from "../../src/lib/db";
 import { syncConnectionData } from "../../src/lib/sync-connection-data";
 import { authedFetch, resetTestDb, selfFetch, signUpTestUser, uniqueTestEmail } from "../helpers";
@@ -43,6 +39,19 @@ function expectPublicProviderConnection(
   expect(value.updated_at).toEqual(expect.any(String));
 }
 
+function expectPublicInstitutionConnection(value: Record<string, unknown>): void {
+  expect(Object.keys(value).toSorted()).toEqual([
+    "broken",
+    "connection_id",
+    "created_at",
+    "id",
+    "institution",
+    "institution_id",
+    "provider_connection",
+    "provider_connection_id",
+  ]);
+}
+
 describe("Connection ownership", () => {
   let tokenA: string;
   let userA: string;
@@ -56,9 +65,8 @@ describe("Connection ownership", () => {
   let foreignProviderConnectionId: number;
   let ownedInstitutionConnectionId: number;
   let foreignInstitutionConnectionId: number;
-  let mismatchedInstitutionConnectionId: number;
   let ownedAccountId: number;
-  let malformedAccountId: number;
+  let foreignAccountId: number;
 
   beforeAll(async () => {
     const firstUser = await signUpTestUser(uniqueTestEmail("connections-owner"));
@@ -115,31 +123,29 @@ describe("Connection ownership", () => {
     ownerProviderConnectionId = insertedId(ownerProviderConnection);
     foreignProviderConnectionId = insertedId(foreignProviderConnection);
 
-    const [ownedConnection, foreignConnection, mismatchedConnection] = await db
+    const [ownedConnection, foreignConnection] = await db
       .insert(institutionConnection)
       .values([
         {
           connection_id: "owner-connection",
           institution_id: tellerInstitutionId,
           provider_connection_id: ownerProviderConnectionId,
+          provider_id: tellerProviderId,
+          user_id: userA,
         },
         {
           connection_id: "foreign-connection",
           institution_id: snapTradeInstitutionId,
           provider_connection_id: foreignProviderConnectionId,
-        },
-        {
-          connection_id: "mismatched-connection",
-          institution_id: snapTradeInstitutionId,
-          provider_connection_id: ownerProviderConnectionId,
+          provider_id: snapTradeProviderId,
+          user_id: userB,
         },
       ])
       .returning({ id: institutionConnection.id });
     ownedInstitutionConnectionId = insertedId(ownedConnection);
     foreignInstitutionConnectionId = insertedId(foreignConnection);
-    mismatchedInstitutionConnectionId = insertedId(mismatchedConnection);
 
-    const [ownedAccount, malformedAccount] = await db
+    const [ownedAccount, foreignAccount] = await db
       .insert(account)
       .values([
         {
@@ -155,17 +161,17 @@ describe("Connection ownership", () => {
         {
           currency: "EUR",
           institution_connection_id: foreignInstitutionConnectionId,
-          name: "Malformed foreign-linked account",
+          name: "Foreign synced account",
           provider_account_id: "foreign-provider-account",
           subtype: AccountSubtypeEnum.brokerage,
           type: AccountTypeEnum.asset,
-          user_id: userA,
+          user_id: userB,
           value: "200",
         },
       ])
       .returning({ id: account.id });
     ownedAccountId = insertedId(ownedAccount);
-    malformedAccountId = insertedId(malformedAccount);
+    foreignAccountId = insertedId(foreignAccount);
   });
 
   beforeEach(() => {
@@ -248,6 +254,7 @@ describe("Connection ownership", () => {
     expect(list.some((item) => item.id === foreignInstitutionConnectionId)).toBe(false);
     const owned = list.find((item) => item.id === ownedInstitutionConnectionId);
     expect(owned).toBeDefined();
+    expectPublicInstitutionConnection(owned!);
     expectPublicProviderConnection(owned!.provider_connection as Record<string, unknown>, {
       id: ownerProviderConnectionId,
       providerId: tellerProviderId,
@@ -259,6 +266,7 @@ describe("Connection ownership", () => {
     );
     expect(detailResponse.status).toBe(200);
     const detail = (await detailResponse.json()) as Record<string, unknown>;
+    expectPublicInstitutionConnection(detail);
     expectPublicProviderConnection(detail.provider_connection as Record<string, unknown>, {
       id: ownerProviderConnectionId,
       providerId: tellerProviderId,
@@ -340,6 +348,9 @@ describe("Connection ownership", () => {
     const providerSchema = spec.components?.schemas?.ProviderConnection as
       | { properties?: Record<string, unknown> }
       | undefined;
+    const institutionConnectionSchema = spec.components?.schemas?.InstitutionConnection as
+      | { properties?: Record<string, unknown> }
+      | undefined;
 
     expect(Object.keys(providerSchema?.properties ?? {}).toSorted()).toEqual([
       "created_at",
@@ -347,7 +358,16 @@ describe("Connection ownership", () => {
       "provider_id",
       "updated_at",
     ]);
+    expect(Object.keys(institutionConnectionSchema?.properties ?? {}).toSorted()).toEqual([
+      "broken",
+      "connection_id",
+      "created_at",
+      "id",
+      "institution_id",
+      "provider_connection_id",
+    ]);
     const publicContracts = {
+      institutionConnectionSchema,
       providerSchema,
       registration: spec.paths?.["/api/connections/register"],
       providerConnections: spec.paths?.["/api/provider-connection"],
@@ -456,7 +476,7 @@ describe("Connection ownership", () => {
       body: JSON.stringify({
         provider_id: String(snapTradeProviderId),
         institution_id: String(snapTradeInstitutionId),
-        account_id: String(malformedAccountId),
+        account_id: String(foreignAccountId),
       }),
     });
 
@@ -588,7 +608,7 @@ describe("Connection ownership", () => {
     const response = await authedFetch("/api/connections/sync", tokenA, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ account_id: String(malformedAccountId) }),
+      body: JSON.stringify({ account_id: String(foreignAccountId) }),
     });
 
     expect(response.status).toBe(404);
@@ -613,19 +633,5 @@ describe("Connection ownership", () => {
     ).rejects.toBeInstanceOf(ConnectionOwnershipError);
 
     expect(providerMocks.getProvider).not.toHaveBeenCalled();
-  });
-
-  it("rejects legacy provider/institution mismatch rows at the shared boundary", async () => {
-    const db = createDb();
-
-    await expect(
-      findOwnedInstitutionConnection(db, {
-        institutionConnectionId: mismatchedInstitutionConnectionId,
-        userId: userA,
-      }),
-    ).resolves.toBeNull();
-    await expect(
-      findOwnedSyncedAccount(db, { accountId: malformedAccountId, userId: userA }),
-    ).resolves.toBeNull();
   });
 });

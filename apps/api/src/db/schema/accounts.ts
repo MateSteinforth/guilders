@@ -36,13 +36,7 @@ export const account = pgTable(
     documents: varchar("documents", { length: 255 }).array(),
     id: serial("id").primaryKey(),
     image: varchar("image", { length: 255 }),
-    institution_connection_id: integer("institution_connection_id").references(
-      () => institutionConnection.id,
-      {
-        onDelete: "cascade",
-        onUpdate: "cascade",
-      },
-    ),
+    institution_connection_id: integer("institution_connection_id"),
     investable: investableEnum("investable").notNull().default(InvestableEnum.investable_cash),
     locked_attributes: jsonb("locked_attributes")
       .$type<Record<string, boolean>>()
@@ -78,6 +72,11 @@ export const account = pgTable(
       table.institution_connection_id,
     ),
     uniqueIndex("account_id_user_unique_idx").on(table.id, table.user_id),
+    foreignKey({
+      columns: [table.institution_connection_id, table.user_id],
+      foreignColumns: [institutionConnection.id, institutionConnection.user_id],
+      name: "account_institution_connection_owner_fkey",
+    }).onDelete("cascade"),
     foreignKey({
       columns: [table.parent, table.user_id],
       foreignColumns: [table.id, table.user_id],

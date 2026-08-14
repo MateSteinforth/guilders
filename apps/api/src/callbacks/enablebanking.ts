@@ -112,6 +112,8 @@ export async function handleEnableBankingCallback(
         .values({
           institution_id: state.institution_id,
           provider_connection_id: providerConn.id,
+          provider_id: state.provider_id,
+          user_id: state.user_id,
           connection_id: providerSession.session_id,
         })
         .returning();

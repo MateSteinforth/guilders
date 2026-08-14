@@ -1,16 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import { Elysia, status, t } from "elysia";
 
-import {
-  institutionConnection,
-  selectInstitutionConnectionSchema,
-} from "../../db/schema/institution-connections";
+import { institutionConnection } from "../../db/schema/institution-connections";
 import { institution } from "../../db/schema/institutions";
 import { providerConnection } from "../../db/schema/provider-connections";
 import { authPlugin } from "../../middleware/auth";
 import { errorSchema } from "../../utils/error";
 import {
   institutionConnectionIdParamSchema,
+  institutionConnectionSchema,
   institutionConnectionWithRelationsSchema,
 } from "./types";
 
@@ -23,7 +21,7 @@ export const institutionConnectionRoutes = new Elysia({
 })
   .use(authPlugin)
   .model({
-    InstitutionConnection: selectInstitutionConnectionSchema,
+    InstitutionConnection: institutionConnectionSchema,
   })
   .get(
     "",

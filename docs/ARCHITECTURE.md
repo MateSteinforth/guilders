@@ -49,10 +49,10 @@ user --> provider_connection --> institution_connection --> account --> transact
                                   `--> institution
 ```
 
-- Accounts belong directly to users and may link to an institution connection. A composite foreign key keeps an account parent within the same user.
+- Accounts belong directly to users and may link to an institution connection. Composite foreign keys keep account parents and institution connections within the same user.
 - Transactions and balance snapshots belong to accounts. Categories and merchants are user-owned transaction metadata.
 - Conversations, document metadata, webhook registrations, auth/OAuth state, and provider connections are directly user-scoped. Institution-connection ownership is derived through its provider connection.
-- Connection create/reconnect/refresh and sync resolve an exact owned chain before provider calls. The shared resolver requires account ownership, provider-connection ownership, and agreement between the institution and provider; provider transaction fetches are also bound to the exact local account, user, and institution connection.
+- `institution_connection` stores immutable owner/provider shadows derived from its provider connection. Composite PostgreSQL foreign keys require the exact provider on both the institution and provider connection and the exact account owner; an insert trigger validates the chain and preserves migrate-before-deploy compatibility. Connection create/reconnect/refresh and sync also resolve the exact owned chain before provider calls. Provider transaction fetches are bound to the exact local account, user, and institution connection.
 - Provider registration stores upstream credentials only in `provider_connection`. Public provider-connection and nested institution-connection DTOs expose only connection ID, provider ID, and timestamps; their handlers select only those public columns. Registration and SnapTrade connection errors discard arbitrary upstream text before logs or API responses.
 - Teller and EnableBanking authorization attempts live in `provider_authorization_attempt`. Each signed opaque state carries only version, random JTI, issue time, and expiry; PostgreSQL binds it to the exact user, live Better Auth session, provider, institution, operation, and reconnect/refresh target. Completion must present the same authenticated session and atomically consumes the attempt with `DELETE ... RETURNING` before any provider exchange or local mutation. Attempts expire after at most ten minutes and no later than their initiating session.
 - Document blobs live in the per-user `USER_BUCKET` R2 binding.
@@ -103,7 +103,7 @@ API deploy runs migrations before Worker deploy. Dashboard, docs, and website de
 
 - `SEC-*` in `TASKS.md` tracks vulnerable dependencies, connection ownership/credential storage, permissive CORS/scope behavior, rate-limit bypass, SSRF, document hardening, and AI mutation policy.
 - Provider secrets are plaintext `varchar`; encryption and rotation remain proposed under `SEC-007`.
-- Database foreign keys do not yet enforce that an account owner matches the linked provider-connection owner or that an institution connection's institution and provider connection share a provider. Application queries fail closed on either mismatch; `SEC-017` stages a preflight data audit and composite database constraint design before rollout.
+- Connection ownership/provider composite constraints are implemented, but production rollout remains human-reviewed: run the restricted preflight, prove backup/restore, and approve transactional index-lock time using `docs/CONNECTION_INVARIANTS.md`.
 - User webhooks deliver directly under `waitUntil`, not the retrying provider-event queue.
 - Self-hosting automation provisions PostgreSQL only, not the full stack. Its default requires a generated password and binds to IPv4 loopback; external publication is explicit. Existing volumes initialized with the former default require an interactive role-password rotation because image initialization variables do not update persisted roles.
 - Documentation has stale providers, endpoints, variables, fields, and commands.

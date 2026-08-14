@@ -4,13 +4,17 @@ import type { InstitutionConnection as DbInstitutionConnection } from "../../db/
 import type { Institution } from "../../db/schema/institutions";
 import { providerConnectionSchema, type ProviderConnection } from "../provider-connection/types";
 
-export const institutionConnectionWithRelationsSchema = t.Object({
+export const institutionConnectionSchema = t.Object({
   id: t.Number(),
   institution_id: t.Number(),
   provider_connection_id: t.Number(),
   connection_id: t.Union([t.String(), t.Null()]),
   broken: t.Boolean(),
   created_at: t.Union([t.String(), t.Date()]),
+});
+
+export const institutionConnectionWithRelationsSchema = t.Object({
+  ...institutionConnectionSchema.properties,
   institution: t.Object({
     id: t.Number(),
     name: t.String(),
@@ -25,7 +29,10 @@ export const institutionConnectionIdParamSchema = t.Object({
   id: t.Number(),
 });
 
-export type InstitutionConnection = DbInstitutionConnection & {
+export type InstitutionConnection = Pick<
+  DbInstitutionConnection,
+  "broken" | "connection_id" | "created_at" | "id" | "institution_id" | "provider_connection_id"
+> & {
   institution: Institution;
   provider_connection: ProviderConnection | null;
 };

@@ -115,3 +115,14 @@ Record reusable lessons from mistakes, regressions, environment problems, mislea
 - Prevention: Treat container initialization variables as bootstrap-only; document and exercise a data-preserving credential-upgrade path, keep readiness checks secret-free, and verify authentication separately from `pg_isready`.
 - Evidence: `docker-compose.yml`, the existing-volume runbook in `README.md` and `apps/docs/content/docs/self-hosting.mdx`, and the rendered configuration security check.
 - Status: Mitigated
+
+### F-010 — Migration-before-deploy can break the still-running writer
+
+- Date: 2026-08-14
+- Context: SEC-017 added required connection identity columns while the API workflow runs database migrations before deploying the matching Worker.
+- Symptom: A direct generated `ADD COLUMN ... NOT NULL` migration would fail on existing rows, and after commit the previous Worker would omit the required columns until the new deployment completed.
+- Cause: Schema and writer compatibility were considered only at the final state, not across the workflow's intermediate migrate-before-deploy state.
+- Correction: Reordered the transactional migration to add nullable shadows, preflight, backfill, and constrain them; added a validating insert trigger that derives omitted values for the previous Worker while new writers dual-write exact identity.
+- Prevention: Review every migration against actual deployment ordering and failed-deploy behavior; test both rollback on dirty legacy data and the previous writer's insert shape.
+- Evidence: API deploy workflow ordering, SEC-017 migration rollback/legacy-insert tests, and `docs/CONNECTION_INVARIANTS.md`.
+- Status: Mitigated

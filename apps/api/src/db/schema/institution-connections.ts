@@ -1,5 +1,6 @@
 import {
   boolean,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -20,24 +21,31 @@ export const institutionConnection = pgTable(
     broken: boolean("broken").notNull().default(false),
     connection_id: varchar("connection_id", { length: 255 }),
     created_at: timestamp("created_at").notNull().defaultNow(),
-    institution_id: integer("institution_id")
-      .notNull()
-      .references(() => institution.id, {
-        onDelete: "cascade",
-        onUpdate: "cascade",
-      }),
-    provider_connection_id: integer("provider_connection_id")
-      .notNull()
-      .references(() => providerConnection.id, {
-        onDelete: "cascade",
-        onUpdate: "cascade",
-      }),
+    institution_id: integer("institution_id").notNull(),
+    provider_connection_id: integer("provider_connection_id").notNull(),
+    provider_id: integer("provider_id").notNull(),
+    user_id: varchar("user_id", { length: 255 }).notNull(),
   },
   (table) => [
     index("institution_connection_id_idx").on(table.id),
     index("institution_connection_institution_idx").on(table.institution_id),
     index("institution_connection_provider_idx").on(table.provider_connection_id),
     uniqueIndex("institution_connection_connection_id_idx").on(table.connection_id),
+    uniqueIndex("institution_connection_id_user_unique_idx").on(table.id, table.user_id),
+    foreignKey({
+      columns: [table.institution_id, table.provider_id],
+      foreignColumns: [institution.id, institution.provider_id],
+      name: "institution_connection_institution_provider_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.provider_connection_id, table.user_id, table.provider_id],
+      foreignColumns: [
+        providerConnection.id,
+        providerConnection.user_id,
+        providerConnection.provider_id,
+      ],
+      name: "institution_connection_provider_owner_fkey",
+    }).onDelete("cascade"),
   ],
 );
 

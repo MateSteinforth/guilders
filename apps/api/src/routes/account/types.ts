@@ -3,7 +3,7 @@ import { t } from "elysia";
 import { insertAccountSchema } from "../../db/schema/accounts";
 import type { Account as DbAccount, InsertAccount } from "../../db/schema/accounts";
 import { AccountSubtypeEnum, AccountTypeEnum } from "../../db/schema/enums";
-import type { InstitutionConnection } from "../../db/schema/institution-connections";
+import type { InstitutionConnection as DbInstitutionConnection } from "../../db/schema/institution-connections";
 import type { Institution } from "../../db/schema/institutions";
 import type { Provider } from "../../db/schema/providers";
 
@@ -55,9 +55,14 @@ export const createAccountSchema = t.Pick(insertAccountSchema, [...accountInputF
 });
 export const updateAccountSchema = t.Partial(createAccountSchema);
 
+type PublicInstitutionConnection = Pick<
+  DbInstitutionConnection,
+  "broken" | "connection_id" | "created_at" | "id" | "institution_id" | "provider_connection_id"
+>;
+
 export type Account = DbAccount & {
   institutionConnection?:
-    | (InstitutionConnection & {
+    | (PublicInstitutionConnection & {
         institution?: Institution & { provider?: Provider | null };
         provider?: Provider | null;
       })

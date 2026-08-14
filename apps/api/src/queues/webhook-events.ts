@@ -202,6 +202,8 @@ async function handleSnapTradeConnectionAdded(
     await db.insert(institutionConnection).values({
       institution_id: institutionRecord.id,
       provider_connection_id: providerConn.id,
+      provider_id: providerRecord.id,
+      user_id: payload.userId,
       connection_id: payload.brokerageAuthorizationId,
     });
   }
