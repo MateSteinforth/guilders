@@ -23,6 +23,7 @@ Repository behavior outranks prose. Use evidence in this order: executable behav
 - Providers: `apps/api/src/providers/types.ts`, `apps/api/src/providers/index.ts`, callbacks, connection routes, cron, and queues.
 - Dashboard: `apps/dashboard/src/`, `apps/dashboard/vite.config.ts`, `apps/dashboard/wrangler.jsonc`.
 - CI/deployment: `.github/workflows/`.
+- Local PostgreSQL: `docker-compose.yml`, root `.env.example`, and `scripts/check-compose-security.py`.
 - MoneyMoney migration contract: `packages/migration-contract/src/index.ts`; evidence and provisional mappings: `docs/MONEYMONEY_MIGRATION.md`.
 - Work state: `TASKS.md`; reusable lessons: `FAILURES.md`.
 
@@ -36,6 +37,7 @@ Repository behavior outranks prose. Use evidence in this order: executable behav
 - Keep database constraints and application ownership checks aligned. Generate migrations from authored schema changes and inspect SQL and snapshots.
 - Preserve account currency on transactions unless an implemented conversion flow says otherwise. Net-worth aggregation must account for liability sign and currency conversion.
 - Never weaken CORS, rate limits, authentication, validation, security headers, or redaction to make a check pass.
+- Local PostgreSQL must require a generated credential and bind only to loopback by default. Treat PostgreSQL image initialization variables as empty-volume bootstrap settings, not credential rotation.
 
 ## Editing rules
 
@@ -52,6 +54,7 @@ Use the narrowest relevant checks, then broaden in proportion to risk:
 
 ```sh
 bun install --frozen-lockfile
+GUILDERS_POSTGRES_PASSWORD=ci-non-production-compose-check docker compose --env-file /dev/null config --format json | python3 scripts/check-compose-security.py
 bun run format
 bun run format:check
 bun run lint
@@ -65,7 +68,7 @@ cd packages/migration-contract && bun run typecheck && bun run test
 cd packages/transactional && bun run typecheck && bun run build
 ```
 
-PR CI runs root lint/format, API tests, selected typechecks, and non-API builds. It omits dashboard/mobile typechecking and has no mobile build/test. Do not call CI full-monorepo verification. Record exact blockers; never report an unrun or failed command as passing.
+PR CI runs root lint/format, the Compose security check, API/migration-contract tests, selected typechecks, and non-API builds. It omits dashboard/mobile typechecking and has no mobile build/test. Do not call CI full-monorepo verification. Record exact blockers; never report an unrun or failed command as passing.
 
 ## Git policy and task delivery
 

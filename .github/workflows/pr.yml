@@ -31,6 +31,18 @@ jobs:
       - name: Format check
         run: bun run format:check
 
+      - name: Validate PostgreSQL Compose security defaults
+        run: |
+          if docker compose --env-file /dev/null config --quiet 2>/dev/null; then
+            echo "Compose unexpectedly accepted a missing database password"
+            exit 1
+          fi
+          GUILDERS_POSTGRES_PASSWORD=ci-non-production-compose-check \
+            GUILDERS_POSTGRES_BIND_ADDRESS= \
+            GUILDERS_POSTGRES_PORT= \
+            docker compose --env-file /dev/null config --format json \
+            | python3 scripts/check-compose-security.py
+
   typecheck:
     name: Typecheck ${{ matrix.path }}
     runs-on: ubuntu-latest

@@ -95,7 +95,7 @@ Stripe is optional through Better Auth; Resend sends transactional mail; R2 stor
 
 ## CI and deployment
 
-PR CI runs root lint/format, API and migration-contract tests, selected typechecks, and dashboard/docs/website/transactional builds. Dashboard/mobile typechecks are omitted; mobile has no build/test; sensitive API areas have limited coverage.
+PR CI runs root lint/format, validates that local PostgreSQL requires a non-default password and binds loopback by default, runs API and migration-contract tests, selected typechecks, and dashboard/docs/website/transactional builds. Dashboard/mobile typechecks are omitted; mobile has no build/test; sensitive API areas have limited coverage.
 
 API deploy runs migrations before Worker deploy. Dashboard, docs, and website deploy independently by path filter; docs may redeploy after API deploy to refresh OpenAPI. No workflow deploys mobile. Root-manifest-only changes may miss affected deploys.
 
@@ -105,7 +105,7 @@ API deploy runs migrations before Worker deploy. Dashboard, docs, and website de
 - Provider secrets are plaintext `varchar`; encryption and rotation remain proposed under `SEC-007`.
 - Database foreign keys do not yet enforce that an account owner matches the linked provider-connection owner or that an institution connection's institution and provider connection share a provider. Application queries fail closed on either mismatch; `SEC-017` stages a preflight data audit and composite database constraint design before rollout.
 - User webhooks deliver directly under `waitUntil`, not the retrying provider-event queue.
-- Self-hosting automation provisions PostgreSQL only, not the full stack.
+- Self-hosting automation provisions PostgreSQL only, not the full stack. Its default requires a generated password and binds to IPv4 loopback; external publication is explicit. Existing volumes initialized with the former default require an interactive role-password rotation because image initialization variables do not update persisted roles.
 - Documentation has stale providers, endpoints, variables, fields, and commands.
 - API tests cover core routes/basic MCP plus provider authorization-state and callback trust boundaries; provider callback business cases, queues, cron, chat, billing, and webhooks still have gaps. Other apps have no tests.
 - Mobile is provisional, absent from CI/deploy, and has a likely dead misspelled `app.configg.ts` beside `app.json`.

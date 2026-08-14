@@ -10,17 +10,6 @@ None.
 
 ## Ready — ordered
 
-### SEC-012 — Secure default local PostgreSQL exposure (P1)
-
-- Outcome: Default self-hosting does not expose a predictable DB credential on all interfaces.
-- Current gap: Compose publishes 5432 with `postgres/postgres`.
-- Sources: `docker-compose.yml`, env examples, self-host docs.
-- Acceptance: Remove publication or bind loopback; require non-default credential with clear failure; document local and external-access opt-in.
-- Dependencies: None.
-- Verification: `docker compose config`, local connection, external-interface rejection.
-- Documentation: README/self-hosting.
-- Review: Human developer-compatibility review.
-
 ### SEC-017 — Enforce connection ownership and provider consistency in PostgreSQL (P1)
 
 - Outcome: PostgreSQL rejects cross-user account-to-connection links and institution/provider mismatches even if an application writer is defective.
@@ -144,6 +133,17 @@ None.
 - Documentation: Added the official-evidence boundary, field matrix, bundle/checksum contract, identity/mapping invariants, Guilders import seams, and live-validation checklist.
 - Independent review: Two medium integrity findings (unbound source-instance metadata and unconstrained derived IDs) plus low documentation/coverage findings were fixed. Final re-review found no remaining automated findings and independently passed 11/11 tests, package typecheck, root format, and diff checks.
 - Human review required: With an authorized MoneyMoney installation, capture the Script Editor dictionary and privacy-approved anonymized account/category/transaction/portfolio plists for at least `de-DE` and `en-US`; validate keys, stability, locale/date/sign/pending behavior, and portfolio semantics. Decide source-instance derivation, raw-field retention, pending/transfer/split/category-collision/account-type/liability/archived/portfolio policies. Do not mark Done or start dependent full-fidelity import work until these are resolved.
+
+### SEC-012 — Secure default local PostgreSQL exposure (P1)
+
+- Outcome: Default local PostgreSQL no longer exposes a predictable credential on all interfaces.
+- Automated status: Implemented. Compose requires a non-empty scoped password with no fallback, retains the existing role/database identity for volume compatibility, binds to IPv4 loopback by default even when bind/port overrides are empty, and allows external binding only through an explicit override.
+- Sources changed: `docker-compose.yml`, root/API env examples, README and self-hosting docs, Compose security checker/PR gate, AGENTS/architecture/failure guidance.
+- Acceptance evidence: Missing password fails with the named interpolation error; rendered default is exactly `127.0.0.1:5432`; the old `postgres` password and all-interface binding fail the checker; healthcheck contains no password; `0.0.0.0` is explicit and documented with firewall/TLS/private-network warnings; existing-volume rotation is interactive and data-preserving.
+- Verification: Checksum-verified official Docker Compose v5.4.0 passed valid/default/empty-override renders; missing-secret negative failed as intended; checker positive and insecure-default negatives passed; root lint/format and `git diff --check` passed; docs typecheck and production build passed (20/20 static pages).
+- Documentation: Corrected current DB-only self-host scope, generated-password setup, authenticated migration smoke, loopback/external boundaries, destructive-volume warning, and existing-volume password rotation. F-009 records the bootstrap-only environment lesson.
+- Independent review: No implementation findings; independently reproduced all static Compose/checker cases and passed root/docs checks.
+- Human review required: On a host with a Docker daemon and `psql`, prove authenticated local TCP, rejection on a non-loopback host interface, and an old `postgres/postgres` volume rotation that preserves data and succeeds only after `\\password postgres`. Review developer compatibility. Do not mark Done until these runtime checks pass.
 
 ### SEC-006 — Stop transporting Teller access tokens in URLs (P0)
 

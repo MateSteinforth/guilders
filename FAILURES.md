@@ -104,3 +104,14 @@ Record reusable lessons from mistakes, regressions, environment problems, mislea
 - Prevention: For layered security routes, supply all outer trust prerequisites when testing an inner invariant; separately assert each outer rejection and that downstream provider work does not run.
 - Evidence: The first focused SEC-006 run failed 1/28; the corrected four-file suite passed 28/28.
 - Status: Resolved
+
+### F-009 — PostgreSQL container variables do not rotate persisted credentials
+
+- Date: 2026-08-14
+- Context: SEC-012 secure local PostgreSQL defaults.
+- Symptom: Replacing the Compose password or database user appears to secure configuration but does not update an existing `guilders_postgres_data` volume; changing the user can leave the expected role absent.
+- Cause: The official PostgreSQL image applies `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` only while initializing an empty data directory.
+- Correction: Kept the existing `postgres` role and `guilders` database identity, required a generated password for fresh starts, bound the port to loopback, and documented an interactive `\\password postgres` rotation for existing volumes.
+- Prevention: Treat container initialization variables as bootstrap-only; document and exercise a data-preserving credential-upgrade path, keep readiness checks secret-free, and verify authentication separately from `pg_isready`.
+- Evidence: `docker-compose.yml`, the existing-volume runbook in `README.md` and `apps/docs/content/docs/self-hosting.mdx`, and the rendered configuration security check.
+- Status: Mitigated

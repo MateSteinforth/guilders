@@ -1,34 +1,86 @@
 ---
 title: Self Hosting
-description: Run the docs app against your own Guilders API environment
+description: Current local PostgreSQL and application setup
 ---
 
-## Environment Variables
+> [!IMPORTANT]
+> Guilders does not yet provide a production-ready full-stack Compose deployment. The
+> repository-root `docker-compose.yml` provisions PostgreSQL only. Run and deploy the API,
+> dashboard, docs, and website using their manifests until the tracked self-hosting work is
+> complete.
 
-Set the API origin for OpenAPI ingestion:
+## Local PostgreSQL
 
-```bash
-API_URL=http://localhost:3000
-```
-
-The docs app loads your OpenAPI schema from:
-
-`$API_URL/openapi/json`
-
-## Local Run
+From the repository root:
 
 ```bash
-bun install
-bun run dev --filter docs
+cp .env.example .env
+openssl rand -hex 32
 ```
 
-Then visit:
+Put the generated hexadecimal value in `GUILDERS_POSTGRES_PASSWORD` in the root `.env`. Copy
+`apps/api/.env.example` to `apps/api/.env`, put the same value in its `DATABASE_URL`, and
+configure the remaining required API secrets.
 
-- `/` for written documentation.
-- `/api-reference` for generated OpenAPI pages.
+Render the configuration before starting it:
 
-## Deployment Notes
+```bash
+docker compose config --quiet
+docker compose up -d
 
-- Host docs app as a separate Next.js service.
-- Point `API_URL` to your production API base URL.
-- Ensure CORS and auth policies allow your docs domain for interactive API testing.
+cd apps/api
+bun run db:migrate
+bun run db:init
+```
+
+`bun run db:migrate` is the authenticated TCP smoke test; the container's `pg_isready`
+healthcheck proves readiness only and does not validate the configured password.
+
+The Compose configuration fails when `GUILDERS_POSTGRES_PASSWORD` is empty. Its published port defaults
+to `127.0.0.1:5432`, so hosts on other interfaces cannot connect directly. The password does
+not appear in the healthcheck command.
+
+Both `.env` files are ignored by Git. Do not put a production credential in an example file,
+command argument, issue, or log.
+
+### Existing database volumes
+
+The official PostgreSQL image applies `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
+`POSTGRES_DB` only when it initializes an empty data directory. Changing those values does not
+rotate a role in an existing `guilders_postgres_data` volume.
+
+Back up the database first. For a volume created by the old `postgres/postgres` default, set
+`GUILDERS_POSTGRES_PASSWORD` to a newly generated value in the root `.env`, start the
+loopback-bound container, and rotate the existing `postgres` role interactively so the new
+value is not placed in shell history:
+
+```bash
+docker exec -it guilders-postgres psql -U postgres -d postgres
+\password postgres
+\q
+```
+
+Then update `apps/api/.env`. Never use `docker compose down -v` for credential rotation; that
+command deletes the database volume.
+
+### External database access
+
+Keep `GUILDERS_POSTGRES_BIND_ADDRESS=127.0.0.1` when the API runs on the same host. Prefer an SSH tunnel
+or private VPN when another host needs access.
+
+External publication is an explicit opt-in: set `GUILDERS_POSTGRES_BIND_ADDRESS` to a
+specific private host interface and allow only the required source in a firewall. Setting it to `0.0.0.0`
+publishes PostgreSQL on every IPv4 interface. Do that only with a reviewed firewall, TLS, strong
+authentication, monitoring, and backup/recovery plan.
+
+## Applications
+
+The root Compose file does not run the applications. Their development commands are:
+
+```bash
+cd apps/api && bun run dev
+cd apps/dashboard && bun run dev
+```
+
+The docs app is a static Next.js export. It reads `NEXT_PUBLIC_API_URL` (and optionally
+`NEXT_PUBLIC_API_URL_OPENAPI_JSON`) at build time; see `apps/docs/.env.example`.
